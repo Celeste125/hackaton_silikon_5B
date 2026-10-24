@@ -604,6 +604,29 @@
     color: var(--text-dim);
     margin-left: 3px;
   }
+  /* Says where a number came from. A commanded gate opening and a measured
+     weight should not look equally solid. */
+  .tile .n {
+    margin-top: 3px;
+    font-size: 9.5px;
+    color: var(--text-faint);
+  }
+  .tile .n.alert { color: var(--warn); }
+
+  .warn-strip {
+    display: none;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: rgba(255,159,10,.12);
+    border: 1px solid rgba(255,159,10,.3);
+    color: #ffbe5c;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .warn-strip.show { display: flex; }
 
   .divider { height: 1px; background: var(--line-soft); margin: 16px 0 13px; }
 
@@ -814,7 +837,7 @@
     <!-- live camera -->
     <section class="overlay" id="video-panel">
       <div class="video-head">
-        <span class="live-tag"><span class="dot"></span>LIVE</span>
+        <span class="live-tag" id="live-tag"><span class="dot"></span>LIVE</span>
         <span class="title" id="video-title">Front camera</span>
         <span class="spacer"></span>
         <button class="icon-btn" id="btn-video-expand" title="Expand">
@@ -874,6 +897,7 @@
           <div class="tile">
             <div class="k">Gate opening</div>
             <div class="v"><span id="d-gate">—</span><u>%</u></div>
+            <div class="n" id="d-gate-note">commanded</div>
           </div>
           <div class="tile">
             <div class="k">Flow rate</div>
@@ -886,8 +910,13 @@
           <div class="tile">
             <div class="k">Mixer load</div>
             <div class="v"><span id="d-load">—</span><u>kg</u></div>
+            <div class="n" id="d-load-note">load cell</div>
           </div>
         </div>
+      </div>
+
+      <div class="warn-strip" id="d-warn">
+        <span>⚠</span><span id="d-warn-text"></span>
       </div>
 
       <div class="divider"></div>
@@ -999,6 +1028,7 @@ const S = {
   motors: [0, 0],
   smState: 'INIT',
   batch: { name: '—', startedAt: null, pct: 0 },
+  provenance: null,              // which fields /silo/status measured vs assumed
   grid: null,                    // live OccupancyGrid, when one arrives
   view: { follow: true, pxPerM: 86, cx: 6.0, cy: 3.4 },
   videoStamp: null,
@@ -1149,6 +1179,13 @@ const sim = {
       S.smState = S.mixerKg > 0 ? 'MIXING' : 'GO_TO_ACTION_POINT';
     }
 
+    S.provenance = {
+      gate_open_pct: 'commanded',
+      fill_pct: 'estimated: configured start level minus dispensed',
+      weight_stale: false,
+      ambiguous_attribution: S.silos.filter((s) => s.gatePct > 0).length > 1,
+      unattributed_kg: 0,
+    };
     S.motors[0] = S.smState === 'MIXING' ? 0.62 + Math.sin(this.t) * 0.05 : 0;
     S.motors[1] = S.smState === 'MIXING' ? 0.58 + Math.cos(this.t * 1.2) * 0.05 : 0;
     S.batch.pct = clamp((S.mixerKg / S.mixerTargetKg) * 100, 0, 100);
@@ -1212,6 +1249,42 @@ function planPath(robot, goal) {
  * which is the honest display for a robot whose WiFi dropped.
  * ======================================================================== */
 
+/**
+ * Apply one /silo/status payload. Top-level rather than buried in the
+ * subscriber so the contract can be exercised without a robot: paste a
+ * snapshot from the node into the console and call this with it.
+ */
+function applySiloStatus(data) {
+  S.silos = (data.silos || []).map((s) => ({
+    id: s.id,
+    name: s.name || `Silo ${s.id}`,
+    feed: s.feed in FEEDS ? s.feed : 'silage',
+    x: s.x ?? 0, y: s.y ?? 0,
+    fillPct: s.fill_pct ?? 0,
+    capacityKg: s.capacity_kg ?? 240,
+    gatePct: s.gate_open_pct ?? 0,
+    flowKgs: s.flow_kgps ?? 0,
+    dispensedKg: s.dispensed_kg ?? 0,
+    targetKg: s.target_kg ?? 0,
+    state: s.state || 'idle',
+    tempC: s.temp_c,
+    lastSeen: Date.now(),
+  }));
+  if (data.batch) {
+    S.batch.name = data.batch.name || S.batch.name;
+    S.mixerTargetKg = data.batch.target_kg ?? S.mixerTargetKg;
+    // The node's own figure, not mixer weight over target: the bowl may
+    // have started a batch with feed already in it.
+    if (data.batch.progress_pct != null) S.batch.pct = data.batch.progress_pct;
+    if (S.batch.startedAt == null) S.batch.startedAt = Date.now();
+  }
+  if (data.mixer_kg != null) S.mixerKg = data.mixer_kg;
+  S.provenance = data.provenance || null;
+  if (data.active && !S.selected) S.selected = data.active;
+  if (!S.selected && S.silos.length) S.selected = S.silos[0].id;
+  S.lastUpdate = Date.now();
+}
+
 const ros = {
   handle: null,
   connected: false,
@@ -1269,31 +1342,7 @@ const ros = {
     const T = CONFIG.topics;
 
     // --- the silo panel's own contract (see dashboard/README.md) ----------
-    this.sub(T.siloStatus, 'std_msgs/String', (m) => {
-      const data = JSON.parse(m.data);
-      S.silos = (data.silos || []).map((s) => ({
-        id: s.id,
-        name: s.name || `Silo ${s.id}`,
-        feed: s.feed in FEEDS ? s.feed : 'silage',
-        x: s.x ?? 0, y: s.y ?? 0,
-        fillPct: s.fill_pct ?? 0,
-        capacityKg: s.capacity_kg ?? 240,
-        gatePct: s.gate_open_pct ?? 0,
-        flowKgs: s.flow_kgps ?? 0,
-        dispensedKg: s.dispensed_kg ?? 0,
-        targetKg: s.target_kg ?? 0,
-        state: s.state || 'idle',
-        tempC: s.temp_c,
-        lastSeen: Date.now(),
-      }));
-      if (data.batch) {
-        S.batch.name = data.batch.name || S.batch.name;
-        S.mixerTargetKg = data.batch.target_kg ?? S.mixerTargetKg;
-      }
-      if (data.active && !S.selected) S.selected = data.active;
-      if (!S.selected && S.silos.length) S.selected = S.silos[0].id;
-      S.lastUpdate = Date.now();
-    });
+    this.sub(T.siloStatus, 'std_msgs/String', (m) => applySiloStatus(JSON.parse(m.data)));
 
     this.sub(T.weight, 'std_msgs/Float32', (m) => { S.mixerKg = m.data; S.lastUpdate = Date.now(); });
     this.sub(T.motor0, 'std_msgs/Float32', (m) => { S.motors[0] = m.data; });
@@ -1399,7 +1448,12 @@ function drawMap() {
   ctx.fillRect(0, 0, W, H);
 
   drawGridLines(sx, sy, k, W, H);
-  if (S.grid) drawOccupancy(sx, sy, k); else drawDemoWalls(sx, sy, k);
+  // The demo barn is scenery. Once a real node is on the other end, the only
+  // walls drawn are the ones /map actually reports -- an empty stage is the
+  // truthful picture of "connected, map not up yet".
+  if (S.grid) drawOccupancy(sx, sy, k);
+  else if (S.source !== 'live') drawDemoWalls(sx, sy, k);
+  else drawAwaitingMap(sx, sy);
   drawCostmap(sx, sy, k);
   drawZoneLabels(sx, sy);
   drawSilos(sx, sy, k);
@@ -1415,6 +1469,15 @@ function worldBounds() {
   if (S.grid) {
     const w = S.grid.w * S.grid.res, h = S.grid.h * S.grid.res;
     return { x0: S.grid.ox, y0: S.grid.oy, x1: S.grid.ox + w, y1: S.grid.oy + h, w, h };
+  }
+  if (S.source === 'live' && S.silos.length) {
+    // No grid yet: frame whatever the node says is out there, plus the robot.
+    const xs = S.silos.map((s) => s.x).concat(S.robot.x);
+    const ys = S.silos.map((s) => s.y).concat(S.robot.y);
+    const pad = 1.5;
+    const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad;
+    const y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+    return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
   }
   return { x0: 0, y0: 0, x1: WORLD.w, y1: WORLD.h, w: WORLD.w, h: WORLD.h };
 }
@@ -1477,13 +1540,21 @@ function drawCostmap(sx, sy, k) {
 }
 
 function drawZoneLabels(sx, sy) {
-  if (S.grid) return;                           // live map carries its own
+  if (S.grid || S.source === 'live') return;    // demo scenery only
   ctx.fillStyle = 'rgba(0,0,0,.34)';
   ctx.font = '600 10px ' + getComputedStyle(document.body).fontFamily;
   ctx.textAlign = 'center';
   for (const z of WORLD.zones) {
     ctx.fillText(z.label, sx(z.x), sy(z.y));
   }
+}
+
+function drawAwaitingMap(sx, sy) {
+  ctx.fillStyle = 'rgba(0,0,0,.34)';
+  ctx.font = '600 12px ' + getComputedStyle(document.body).fontFamily;
+  ctx.textAlign = 'center';
+  ctx.fillText('waiting for ' + CONFIG.topics.map,
+               sx(S.view.cx), sy(S.view.cy) - 90);
 }
 
 function drawScan(sx, sy) {
@@ -1780,12 +1851,34 @@ function renderDetail() {
     : s.fillPct < 40 ? 'var(--warn)' : (FEEDS[s.feed]?.color || 'var(--ok)'));
   $('d-fill').textContent = `${Math.round(s.fillPct)}%`;
   $('d-fill-note').textContent =
-    `≈ ${fmt(s.capacityKg * s.fillPct / 100, 0)} kg of ${fmt(s.capacityKg, 0)} kg`;
+    `≈ ${fmt(s.capacityKg * s.fillPct / 100, 0)} kg of ${fmt(s.capacityKg, 0)} kg · estimated`;
 
   $('d-gate').textContent = Math.round(s.gatePct);
   $('d-flow').textContent = fmt(s.flowKgs, 2);
   $('d-dispensed').textContent = fmt(s.dispensedKg, 2);
   $('d-load').textContent = fmt(S.mixerKg, 2);
+
+  // Nothing on this robot reads a gate back or measures a silo's level, so
+  // the panel says so rather than letting assumptions sit next to
+  // measurements looking the same.
+  const prov = S.provenance || {};
+  $('d-gate-note').textContent = prov.gate_open_pct || 'commanded';
+  const stale = prov.weight_stale === true;
+  const loadNote = $('d-load-note');
+  loadNote.textContent = stale ? 'load cell — no recent reading' : 'load cell';
+  loadNote.classList.toggle('alert', stale);
+
+  const warnings = [];
+  if (stale) warnings.push('No load cell reading for a few seconds: dispensed weights are frozen.');
+  if (prov.ambiguous_attribution) {
+    warnings.push('More than one gate is open. The mixer has one scale, so the '
+      + 'split between those silos is apportioned by gate opening, not weighed.');
+  }
+  if (prov.unattributed_kg > 0.05) {
+    warnings.push(`${fmt(prov.unattributed_kg, 2)} kg reached the mixer with no gate open.`);
+  }
+  $('d-warn').classList.toggle('show', warnings.length > 0);
+  $('d-warn-text').textContent = warnings.join(' ');
 
   $('d-task').textContent = S.batch.name;
   const pct = clamp(S.batch.pct, 0, 100);
@@ -1837,6 +1930,10 @@ function renderVideo() {
   }
 
   const live = S.videoStamp && Date.now() - S.videoStamp < 2000;
+  const tag = $('live-tag');
+  const streaming = live || !!CONFIG.videoUrl;
+  tag.style.opacity = streaming ? '1' : '.4';
+  tag.lastChild.textContent = streaming ? 'LIVE' : (S.source === 'live' ? 'NO SIGNAL' : 'DEMO');
   $('video-stamp').textContent = live
     ? new Date(S.videoStamp).toLocaleTimeString([], { hour12: false })
     : (S.source === 'live' ? 'no frames' : 'simulated view');
@@ -1845,10 +1942,12 @@ function renderVideo() {
     : CONFIG.topics.image;
   $('video-title').textContent = s ? `Front camera · ${s.name}` : 'Front camera';
 
-  // Without a real stream, draw the view the robot would have: the silo it is
-  // parked under, with the detector box the landmark model would put on it.
-  if (!live && !CONFIG.videoUrl) drawSimulatedView(s);
-  else drawDetectionBox(s);
+  // A drawn barn interior is fine as demo scenery and a lie once a real
+  // robot is on the other end: connected with no frames gets a blank panel
+  // saying so, not a picture of a silo nobody photographed.
+  if (live || CONFIG.videoUrl) drawDetectionBox(s);
+  else if (S.source === 'live') drawNoSignal();
+  else drawSimulatedView(s);
 }
 
 function drawSimulatedView(s) {
@@ -1916,6 +2015,27 @@ function drawSimulatedView(s) {
   }
 
   drawDetectionBox(s, { x: bx - 6, y: by - 6, w: bw + 12, h: bh + H * 0.1 + 12 });
+}
+
+function drawNoSignal() {
+  const c = $('video-overlay');
+  const r = c.getBoundingClientRect();
+  if (!r.width) return;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr);
+  c.height = Math.round(r.height * dpr);
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  vctx.fillStyle = '#0b0c0d';
+  vctx.fillRect(0, 0, r.width, r.height);
+  vctx.fillStyle = '#5c646c';
+  vctx.textAlign = 'center';
+  vctx.font = '600 12px ' + getComputedStyle(document.body).fontFamily;
+  vctx.fillText('no frames on ' + CONFIG.topics.image,
+                r.width / 2, r.height / 2 - 6);
+  vctx.font = '11px ' + getComputedStyle(document.body).fontFamily;
+  vctx.fillText('see dashboard/README.md for the republisher',
+                r.width / 2, r.height / 2 + 13);
 }
 
 function drawDetectionBox(s, box) {

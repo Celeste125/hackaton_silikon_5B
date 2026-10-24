@@ -1,0 +1,65 @@
+# The silos the feed robot works, and what the current ration owes each one.
+#
+# Read by imdl_autonomy silo_status, which turns the mixer's load cell into
+# per-silo dispensed weights. Nothing here is sensed -- it is the description
+# of the installation that the one scale is interpreted against -- so a wrong
+# number here is a wrong number on every display downstream.
+#
+# MEASURE x AND y ON THE REAL ARENA. They are the position of the silo's
+# outlet in the map frame, the same frame AMCL and Nav2 use, i.e. relative to
+# where the robot stood when SLAM was started. The values below are spaced
+# along a row as a placeholder; they are not survey data.
+#
+# start_kg is how full the silo was when this file was last trued up. There is
+# no level sensor: the level a display shows is start_kg minus what the scale
+# has seen come out since. After refilling a silo, either edit start_kg here or
+# tell the running node:
+#
+#   ros2 topic pub --once /silo/command std_msgs/msg/String \
+#       '{data: "{\"action\": \"refill\", \"id\": \"S1\"}"}'
+#
+# feed only picks a colour on the dashboard. Known values: silage, maize,
+# concentrate, mineral, straw, water. Anything else falls back to silage.
+#
+# target_kg is this silo's share of the ration below. Set it to 0 for a silo
+# the current ration does not use; it then reads as idle rather than queued.
+
+batch:
+  name: Morning ration · Pen A
+
+silos:
+  - id: S1
+    name: Silo 1
+    feed: silage
+    x: -0.60
+    y: 1.05
+    capacity_kg: 240.0
+    start_kg: 206.0
+    target_kg: 6.0
+
+  - id: S2
+    name: Silo 2
+    feed: maize
+    x: 0.25
+    y: 1.05
+    capacity_kg: 240.0
+    start_kg: 187.0
+    target_kg: 4.0
+
+  - id: S3
+    name: Silo 3
+    feed: concentrate
+    x: 1.10
+    y: 1.05
+    capacity_kg: 120.0
+    start_kg: 55.0
+    target_kg: 1.5
+
+  - id: S4
+    name: Silo 4
+    feed: mineral
+    x: 1.95
+    y: 1.05
+    capacity_kg: 60.0
+    start_kg: 5.4
+    target_kg: 0.3

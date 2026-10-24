@@ -47,6 +47,7 @@ setup(
             'prepare_real_trial = imdl_autonomy.real_trial:main',
             'localization_guard = imdl_autonomy.localization_guard:main',
             'safety_monitor = imdl_autonomy.safety_monitor:main',
+            'silo_status = imdl_autonomy.silo_status_node:main',
             'simulation_manipulator = imdl_autonomy.simulation_manipulator:main',
         ],
     },

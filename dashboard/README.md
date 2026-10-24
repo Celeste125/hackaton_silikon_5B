@@ -63,11 +63,16 @@ as each target weight is reached. The pill above the map says **Simulated
 data** whenever this is what you are looking at — it never dresses simulated
 numbers up as live ones.
 
+The demo scenery is demo-only. Once a real rosbridge answers, the barn, the
+pens and the drawn camera view are gone: the map shows whatever `/map`
+reports and nothing if it reports nothing, and the camera panel reads **NO
+SIGNAL** rather than drawing a silo nobody photographed.
+
 ## Topics it reads
 
 | Topic | Type | Used for |
 | --- | --- | --- |
-| `/silo/status` | `std_msgs/String` (JSON) | the whole silo panel — see below |
+| `/silo/status` | `std_msgs/String` (JSON) | the whole silo panel — from `imdl_autonomy silo_status`, see below |
 | `/loadcell/weight` | `std_msgs/Float32` | mixer load, batch progress |
 | `/mixer/motor_0`, `/mixer/motor_1` | `std_msgs/Float32` | mixer duty readout |
 | `/state_machine/state` | `std_msgs/String` | the state under the robot marker |
@@ -87,13 +92,29 @@ and a zero `Twist` on `/Team2/cmd_vel` for the E-stop.
 
 ## `/silo/status`
 
-**This topic does not exist in the workspace yet.** Nothing in `ros2_ws/src`
-publishes it — gate position is not sensed or commanded anywhere in the
-current tree. It is the contract the dashboard expects, so whoever builds the
-silo gate node has a target to publish against; until then the panel runs on
-simulated values and says so.
+Published by **`imdl_autonomy silo_status`**, which turns the mixer's single
+load cell into per-silo dispensed weights:
 
-A `std_msgs/String` carrying JSON, at a few Hz:
+```bash
+ros2 launch imdl_autonomy silo_status.launch.py
+ros2 topic echo /silo/status
+```
+
+It needs one of the two load cell drivers running (`loadcell_wrapper
+loadcell_node` on the Pi's own GPIO, or `mixer_esp_driver esp_driver_node`
+over the ESP32). Tare the mixer before a batch, or whatever is already in the
+bowl counts as the first silo's delivery:
+
+```bash
+ros2 service call /loadcell/tare std_srvs/srv/Trigger
+```
+
+Which silos exist, where they stand and what the ration owes each one comes
+from `ros2_ws/src/imdl_autonomy/config/silos.yaml`. **The positions in it are
+placeholders** — measure them in the map frame before trusting where the
+silos are drawn.
+
+A `std_msgs/String` carrying JSON, at `status_hz` (5 Hz by default):
 
 ```json
 {
@@ -112,9 +133,18 @@ A `std_msgs/String` carrying JSON, at a few Hz:
       "dispensed_kg": 2.57,
       "target_kg": 6.0,
       "state": "dispensing",
+      "drawn_since_refill_kg": 2.57,
       "temp_c": 18.4
     }
-  ]
+  ],
+  "provenance": {
+    "gate_open_pct": "commanded",
+    "fill_pct": "estimated: configured start level minus dispensed",
+    "dispensed_kg": "load cell",
+    "weight_stale": false,
+    "ambiguous_attribution": false,
+    "unattributed_kg": 0.0
+  }
 }
 ```
 
@@ -126,7 +156,47 @@ A `std_msgs/String` carrying JSON, at a few Hz:
   the mouth under the hopper on the map, and the falling-feed animation.
 
 Fields other than `id` may be omitted; each has a documented default in
-`CONFIG`/the subscriber in `index.html`.
+`applySiloStatus()` in `index.html`.
+
+### What is measured and what is not
+
+`provenance` is the important block, and the dashboard renders it rather than
+hiding it. Only two of the numbers on this page come off a sensor:
+
+- **`dispensed_kg` and `flow_kgps` are measured.** The mixer gains weight
+  while a gate is open, and that gain is credited to the silo whose gate it
+  is. The tracker anchors to the weight at the moment the gate opened rather
+  than integrating deltas, so load-cell noise does not accumulate over a long
+  leg.
+- **`gate_open_pct` is commanded, not measured.** No gate actuator or
+  feedback exists on this robot yet. `silo_status` records what was asked for
+  on `/silo/gate_cmd`, because that is what tells it which silo to credit. If
+  a gate jams half shut, nothing here will know.
+- **`fill_pct` is an estimate**: the configured `start_kg` minus everything
+  drawn since the last refill. There is no level sensor. After refilling, say
+  so, or the estimate stays low forever:
+  ```bash
+  ros2 topic pub --once /silo/command std_msgs/msg/String \
+      '{data: "{\"action\": \"refill\", \"id\": \"S1\"}"}'
+  ```
+- **`ambiguous_attribution`** goes true when more than one gate is open at
+  once. One scale cannot tell two feeds apart, so the split is apportioned by
+  commanded opening — a guess, and the dashboard says so in an amber strip.
+- **`unattributed_kg`** is weight the mixer gained with no gate open: someone
+  leaning on it, or a knock. It is reported rather than silently credited.
+
+### Commands it accepts
+
+| Topic | Payload | Effect |
+| --- | --- | --- |
+| `/silo/gate_cmd` | `{"id": "S1", "gate_open_pct": 70}` | records the opening; feed from now on is credited to S1 |
+| `/silo/command` | `{"action": "reset_batch", "name": "…"}` | new ration: dispensed totals to zero, levels untouched |
+| `/silo/command` | `{"action": "close_all"}` | all gates shut, totals kept |
+| `/silo/command` | `{"action": "refill", "id": "S1"}` | S1 is back at its configured start level |
+| `/silo/command` | `{"action": "fault", "id": "S1", "fault": true}` | flag a silo as faulted |
+
+The dashboard's three buttons publish the first two of these, plus a zero
+`Twist` on `/Team2/cmd_vel` for the E-stop.
 
 ## Query parameters
 
