@@ -1,0 +1,2063 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed Ops</title>
+<style>
+  :root {
+    --bg:            #141516;
+    --stage:         #d8dade;
+    --panel:         #1f2123;
+    --panel-2:       #26292c;
+    --panel-glass:   rgba(31,33,35,.92);
+    --line:          #34383c;
+    --line-soft:     #2b2e31;
+    --text:          #eef0f2;
+    --text-dim:      #9aa1a8;
+    --text-faint:    #6d747b;
+    --accent:        #2f80ff;
+    --ok:            #35c759;
+    --warn:          #ff9f0a;
+    --bad:           #ff453a;
+    --idle:          #7d868f;
+    --silage:        #7ad17a;
+    --concentrate:   #ffb340;
+    --mineral:       #9d8cff;
+    --straw:         #e8d07a;
+    --water:         #55c7f2;
+    --radius:        14px;
+    --radius-sm:     9px;
+    --shadow:        0 10px 34px rgba(0,0,0,.45);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* ---------------------------------------------------------- app shell */
+
+  #app {
+    position: relative;
+    height: 100vh;
+    width: 100vw;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+
+  /* ------------------------------------------------------------ sidebar */
+
+  #sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 18px 0 0;
+  }
+
+  #sidebar header { padding: 0 18px; }
+
+  #sidebar h1 {
+    margin: 0;
+    font-size: 27px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+  }
+
+  .sub {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  .search {
+    margin: 14px 18px 0;
+    position: relative;
+  }
+
+  .search input {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 9px 12px 9px 33px;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  .search input:focus { border-color: var(--accent); }
+  .search svg {
+    position: absolute;
+    left: 10px; top: 50%;
+    transform: translateY(-50%);
+    width: 14px; height: 14px;
+    stroke: var(--text-faint);
+    fill: none; stroke-width: 2;
+  }
+
+  .filters {
+    display: flex;
+    gap: 7px;
+    padding: 13px 18px 12px;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text-dim);
+    border-radius: 999px;
+    padding: 5px 13px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  .chip:hover { color: var(--text); }
+  .chip[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  #silo-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 10px 10px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  #silo-list::-webkit-scrollbar { width: 8px; }
+  #silo-list::-webkit-scrollbar-thumb {
+    background: var(--line);
+    border-radius: 99px;
+  }
+
+  .silo {
+    display: grid;
+    grid-template-columns: 42px 1fr;
+    gap: 11px;
+    align-items: start;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 11px 9px;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .12s;
+  }
+  .silo + .silo { border-top: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+  .silo:hover { background: var(--panel-2); }
+  .silo[aria-selected="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .silo[aria-selected="true"] .silo-sub,
+  .silo[aria-selected="true"] .silo-num { color: rgba(255,255,255,.85); }
+  .silo[aria-selected="true"] .hopper-shell { border-color: rgba(255,255,255,.5); }
+
+  .hopper {
+    width: 42px; height: 46px;
+    display: flex; align-items: flex-end;
+  }
+  .hopper-shell {
+    position: relative;
+    width: 100%; height: 100%;
+    border: 1.5px solid var(--line);
+    border-radius: 6px 6px 10px 10px;
+    overflow: hidden;
+    background: #18191b;
+  }
+  .hopper-fill {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    transition: height .4s ease;
+  }
+  .hopper-gate {
+    position: absolute;
+    left: 50%; bottom: 0;
+    transform: translateX(-50%);
+    width: 16px; height: 4px;
+    background: #0d0e0f;
+    border-top: 1.5px solid var(--line);
+  }
+  .hopper-gate.open { background: var(--ok); border-color: var(--ok); }
+
+  .silo-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 620;
+  }
+  .silo-num {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .silo-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--idle);
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
+  .dot.live {
+    background: var(--ok);
+    box-shadow: 0 0 0 0 rgba(53,199,89,.55);
+    animation: pulse 1.8s infinite;
+  }
+  @keyframes pulse {
+    70%  { box-shadow: 0 0 0 7px rgba(53,199,89,0); }
+    100% { box-shadow: 0 0 0 0 rgba(53,199,89,0); }
+  }
+
+  .gatebar {
+    margin-top: 7px;
+    height: 4px;
+    border-radius: 99px;
+    background: #15161800;
+    background-color: #17181a;
+    overflow: hidden;
+  }
+  .gatebar span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--ok);
+    transition: width .35s ease;
+  }
+
+  #sidebar footer {
+    border-top: 1px solid var(--line-soft);
+    padding: 13px 18px 15px;
+  }
+  .foot-label {
+    font-size: 10.5px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .healthbar {
+    display: flex;
+    gap: 3px;
+    margin: 9px 0 8px;
+  }
+  .healthbar i {
+    height: 5px;
+    border-radius: 99px;
+    display: block;
+    transition: flex-grow .5s ease;
+  }
+  .foot-stat {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  /* -------------------------------------------------------------- stage */
+
+  #stage {
+    position: relative;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--stage);
+    box-shadow: var(--shadow);
+  }
+
+  #map { display: block; width: 100%; height: 100%; }
+
+  .overlay {
+    position: absolute;
+    z-index: 3;
+  }
+
+  .status-pill {
+    top: 14px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 9px 17px 9px 11px;
+    font-size: 13px;
+    box-shadow: var(--shadow);
+    white-space: nowrap;
+  }
+  .status-pill .badge {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--ok);
+    color: #0b2a14;
+    font-size: 12px;
+    font-weight: 700;
+    flex: none;
+  }
+  .status-pill.demo .badge { background: var(--warn); color: #2c1a00; }
+  .status-pill.down .badge { background: var(--bad); color: #2c0a07; }
+  .status-pill b { font-weight: 600; }
+  .status-pill .muted { color: var(--text-dim); }
+
+  .view-tools {
+    top: 14px; right: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    align-items: center;
+  }
+  .tool-stack {
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+  }
+  .tool-stack button {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 9px 11px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .tool-stack button + button { border-top: 1px solid var(--line-soft); }
+  .tool-stack button:hover { background: var(--panel-2); }
+  .tool-stack button[aria-pressed="true"] { color: var(--accent); }
+
+  .compass {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    display: grid;
+    place-items: center;
+  }
+
+  .legend {
+    left: 14px; bottom: 14px;
+    display: flex;
+    gap: 17px;
+    align-items: center;
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 10px 17px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    box-shadow: var(--shadow);
+    white-space: nowrap;
+  }
+  .legend span { display: flex; align-items: center; gap: 7px; }
+  .legend i { width: 16px; height: 0; border-top: 2px solid; display: block; }
+  .legend i.dots { border-top-style: dotted; border-top-width: 3px; }
+  .legend i.box {
+    width: 11px; height: 11px;
+    border: 2px solid;
+    border-radius: 3px;
+    border-top-width: 2px;
+  }
+  .legend i.fillbox { width: 11px; height: 11px; border: none; border-radius: 3px; }
+
+  /* -------------------------------------------------------- video panel */
+
+  #video-panel {
+    top: 14px; right: 74px;
+    width: 352px;
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 9px;
+    box-shadow: var(--shadow);
+  }
+  .video-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px 9px;
+    font-size: 12.5px;
+  }
+  .live-tag {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(255,69,58,.14);
+    color: #ff6b61;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .04em;
+  }
+  .live-tag .dot { width: 6px; height: 6px; background: var(--bad); }
+  .video-head .title { font-weight: 600; }
+  .video-head .spacer { flex: 1; }
+  .icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 3px;
+    line-height: 0;
+    border-radius: 5px;
+  }
+  .icon-btn:hover { color: var(--text); background: var(--panel-2); }
+
+  .video-frame {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #0b0c0d;
+  }
+  .video-frame img,
+  .video-frame canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .video-frame canvas { object-fit: fill; }
+  .video-foot {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 9px 7px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: rgba(255,255,255,.92);
+    background: linear-gradient(transparent, rgba(0,0,0,.72));
+    pointer-events: none;
+  }
+
+  /* ------------------------------------------------------- detail panel */
+
+  #detail {
+    right: 14px; bottom: 14px;
+    width: 470px;
+    background: var(--panel-glass);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 17px 19px 19px;
+    box-shadow: var(--shadow);
+  }
+  .grabber {
+    width: 34px; height: 4px;
+    border-radius: 99px;
+    background: var(--line);
+    margin: -6px auto 12px;
+  }
+  .detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .detail-head h2 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+  }
+  .state-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin: 9px 0 15px;
+    flex-wrap: wrap;
+  }
+  .state-tag {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: rgba(47,128,255,.14);
+    color: #7fb0ff;
+    border-radius: 7px;
+    padding: 4px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .state-tag .dot { background: var(--accent); }
+  .state-tag.is-ok  { background: rgba(53,199,89,.14);  color: #68dd8c; }
+  .state-tag.is-ok .dot { background: var(--ok); }
+  .state-tag.is-warn{ background: rgba(255,159,10,.14); color: #ffbe5c; }
+  .state-tag.is-warn .dot { background: var(--warn); }
+  .state-tag.is-bad { background: rgba(255,69,58,.14);  color: #ff8178; }
+  .state-tag.is-bad .dot { background: var(--bad); }
+  .stamp { font-size: 12px; color: var(--text-faint); }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: 128px 1fr 1fr;
+    gap: 11px;
+    align-items: center;
+  }
+  .gauge { display: grid; place-items: center; gap: 6px; }
+  .gauge-ring { position: relative; width: 108px; height: 108px; }
+  .gauge-ring svg { transform: rotate(-90deg); display: block; }
+  .gauge-val {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+  }
+  .gauge-val b {
+    display: block;
+    font-size: 25px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .gauge-val small {
+    display: block;
+    font-size: 9.5px;
+    letter-spacing: .1em;
+    color: var(--text-dim);
+    margin-top: 1px;
+  }
+  .gauge-note { font-size: 11.5px; color: var(--text-faint); }
+
+  .tiles {
+    grid-column: 2 / 4;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 11px;
+  }
+  .tile {
+    background: var(--panel-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 11px;
+    padding: 11px 13px;
+  }
+  .tile .k {
+    font-size: 9.5px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .tile .v {
+    margin-top: 5px;
+    font-size: 21px;
+    font-weight: 620;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .v u {
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-dim);
+    margin-left: 3px;
+  }
+
+  .divider { height: 1px; background: var(--line-soft); margin: 16px 0 13px; }
+
+  .task-label {
+    font-size: 9.5px;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .task-title {
+    margin: 5px 0 11px;
+    font-size: 16.5px;
+    font-weight: 620;
+  }
+  .progress {
+    height: 7px;
+    border-radius: 99px;
+    background: #17181a;
+    overflow: hidden;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--accent);
+    transition: width .4s ease;
+  }
+  .progress-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+
+  .recipe {
+    display: flex;
+    gap: 5px;
+    margin-top: 13px;
+  }
+  .recipe-seg {
+    height: 24px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(0,0,0,.6);
+    overflow: hidden;
+    white-space: nowrap;
+    transition: flex-grow .4s ease;
+  }
+  .recipe-seg.pending { background: #2e3237 !important; color: var(--text-faint); }
+
+  .actions {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr;
+    gap: 10px;
+    margin-top: 17px;
+  }
+  .btn {
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 12px 10px;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter .12s;
+  }
+  .btn:hover { filter: brightness(1.18); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger  { background: rgba(255,69,58,.16); border-color: rgba(255,69,58,.4); color: #ff8178; }
+
+  .toast {
+    position: absolute;
+    left: 50%; bottom: 76px;
+    transform: translate(-50%, 8px);
+    z-index: 9;
+    background: var(--panel-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 12.5px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Narrower screens: the two floating panels would collide, so the detail
+     panel becomes a bottom sheet across the stage and the camera sits above
+     it. Below a laptop width the map is too small to be worth the overlay,
+     and the panels take the whole stage instead. */
+  @media (max-width: 1500px) {
+    #video-panel { width: 290px; }
+    #detail { width: 420px; }
+  }
+  @media (max-width: 1280px) {
+    #app { grid-template-columns: 290px 1fr; }
+    #video-panel { width: 250px; right: 60px; }
+    #detail {
+      left: 14px; right: 14px;
+      width: auto;
+      max-height: 58%;
+      overflow-y: auto;
+    }
+    .legend { display: none; }
+    .metrics { grid-template-columns: 118px 1fr 1fr; }
+    /* Centred, the pill runs under the camera panel at this width. */
+    .status-pill { left: 14px; transform: none; max-width: calc(100% - 330px); overflow: hidden; }
+    .status-pill #status-detail { display: none; }
+  }
+  @media (max-width: 980px) {
+    #app { grid-template-columns: 250px 1fr; padding: 10px; gap: 10px; }
+    #video-panel { width: 200px; right: 56px; }
+    #detail { max-height: 64%; padding: 14px 15px 16px; }
+    .metrics { grid-template-columns: 1fr; }
+    .tiles { grid-column: 1 / 2; }
+    .detail-head h2 { font-size: 19px; }
+    .actions { grid-template-columns: 1fr 1fr; }
+    .actions .btn.danger { grid-column: 1 / 3; }
+  }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 220px 1fr; }
+    #sidebar { padding-top: 14px; }
+    #video-panel { position: static; width: auto; margin: 0 0 10px; }
+    #detail { position: static; max-height: none; margin: 0; }
+    #stage { overflow-y: auto; padding: 10px; background: var(--bg); }
+    #map { display: none; }
+    .status-pill { position: static; transform: none; margin: 0 0 10px; }
+    .view-tools { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============================================================ sidebar -->
+  <aside id="sidebar" class="card">
+    <header>
+      <h1>Feed Ops</h1>
+      <p class="sub" id="sidebar-sub">— silos · — loaded · Barn 1</p>
+    </header>
+
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Search silos" autocomplete="off">
+    </div>
+
+    <div class="filters" id="filters">
+      <button class="chip" data-filter="all"        aria-pressed="true">All</button>
+      <button class="chip" data-filter="dispensing" aria-pressed="false">Dispensing</button>
+      <button class="chip" data-filter="queued"     aria-pressed="false">Queued</button>
+      <button class="chip" data-filter="alerts"     aria-pressed="false">Alerts</button>
+    </div>
+
+    <div id="silo-list" role="listbox" aria-label="Silos"></div>
+
+    <footer>
+      <div class="foot-label">Batch readiness</div>
+      <div class="healthbar" id="healthbar">
+        <i style="flex-grow:3;background:var(--ok)"></i>
+        <i style="flex-grow:1;background:var(--warn)"></i>
+        <i style="flex-grow:1;background:var(--bad)"></i>
+      </div>
+      <div class="foot-stat" id="foot-stat">—</div>
+    </footer>
+  </aside>
+
+  <!-- ============================================================== stage -->
+  <main id="stage">
+    <canvas id="map"></canvas>
+
+    <!-- ROS link status -->
+    <div class="overlay status-pill" id="status-pill">
+      <span class="badge" id="status-badge">✓</span>
+      <b id="status-text">connecting…</b>
+      <span class="muted" id="status-detail"></span>
+    </div>
+
+    <!-- view tools -->
+    <div class="overlay view-tools">
+      <div class="tool-stack">
+        <button id="btn-follow" aria-pressed="true" title="Keep the robot centred">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          </svg>
+        </button>
+        <button id="btn-zoom-in"  title="Zoom in">＋</button>
+        <button id="btn-zoom-out" title="Zoom out">−</button>
+      </div>
+      <div class="compass">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3 L15.4 13 L12 11 L8.6 13 Z" fill="#ff453a"/>
+          <path d="M12 21 L8.6 11 L12 13 L15.4 11 Z" fill="#8d959c"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- live camera -->
+    <section class="overlay" id="video-panel">
+      <div class="video-head">
+        <span class="live-tag"><span class="dot"></span>LIVE</span>
+        <span class="title" id="video-title">Front camera</span>
+        <span class="spacer"></span>
+        <button class="icon-btn" id="btn-video-expand" title="Expand">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round">
+            <path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"/>
+          </svg>
+        </button>
+      </div>
+      <div class="video-frame">
+        <img id="video-img" alt="Live camera view from the robot">
+        <canvas id="video-overlay"></canvas>
+        <div class="video-foot">
+          <span id="video-topic">/webcam/image_raw</span>
+          <span id="video-stamp">—</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- selected silo / batch -->
+    <section class="overlay" id="detail">
+      <div class="grabber"></div>
+      <div class="detail-head">
+        <h2 id="d-name">—</h2>
+        <button class="icon-btn" id="btn-detail-close" title="Close">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="state-row">
+        <span class="state-tag" id="d-state"><span class="dot"></span><span id="d-state-text">—</span></span>
+        <span class="stamp" id="d-stamp">—</span>
+      </div>
+
+      <div class="metrics">
+        <div class="gauge">
+          <div class="gauge-ring">
+            <svg width="108" height="108" viewBox="0 0 108 108">
+              <circle cx="54" cy="54" r="46" fill="none" stroke="#2c3034" stroke-width="10"/>
+              <circle id="d-gauge-arc" cx="54" cy="54" r="46" fill="none" stroke="var(--ok)"
+                      stroke-width="10" stroke-linecap="round"
+                      stroke-dasharray="289" stroke-dashoffset="289"
+                      style="transition:stroke-dashoffset .45s ease,stroke .3s"/>
+            </svg>
+            <div class="gauge-val">
+              <b id="d-fill">—</b>
+              <small>REMAINING</small>
+            </div>
+          </div>
+          <div class="gauge-note" id="d-fill-note">—</div>
+        </div>
+
+        <div class="tiles">
+          <div class="tile">
+            <div class="k">Gate opening</div>
+            <div class="v"><span id="d-gate">—</span><u>%</u></div>
+          </div>
+          <div class="tile">
+            <div class="k">Flow rate</div>
+            <div class="v"><span id="d-flow">—</span><u>kg/s</u></div>
+          </div>
+          <div class="tile">
+            <div class="k">Dispensed</div>
+            <div class="v"><span id="d-dispensed">—</span><u>kg</u></div>
+          </div>
+          <div class="tile">
+            <div class="k">Mixer load</div>
+            <div class="v"><span id="d-load">—</span><u>kg</u></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="task-label">Current batch</div>
+      <div class="task-title" id="d-task">—</div>
+      <div class="progress"><span id="d-progress" style="width:0%"></span></div>
+      <div class="progress-foot">
+        <span id="d-progress-left">—</span>
+        <span id="d-progress-right">—</span>
+      </div>
+
+      <div class="recipe" id="d-recipe"></div>
+
+      <div class="actions">
+        <button class="btn primary" id="btn-pause">Hold gate</button>
+        <button class="btn" id="btn-dock">Return to dock</button>
+        <button class="btn danger" id="btn-stop">E-stop</button>
+      </div>
+    </section>
+
+    <div class="overlay legend">
+      <span><i class="dots" style="border-color:#e8372a"></i>LaserScan</span>
+      <span><i style="border-color:#2fd45f"></i>Global plan</span>
+      <span><i style="border-color:#f0c419"></i>Local plan</span>
+      <span><i class="fillbox" style="background:#b429d6;opacity:.45"></i>Costmap</span>
+      <span><i class="box" style="border-color:#2fd45f"></i>Gate open</span>
+      <span><i class="fillbox" style="background:#ffb340"></i>Landmark</span>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </main>
+</div>
+
+<!-- roslibjs is optional: without it (offline barn, no CDN) the page still
+     runs, in simulation, and says so. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/roslibjs/1.3.0/roslib.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+/* ===========================================================================
+ * Feed Ops — operator view for the I.MDL feed-mixing robot.
+ *
+ * Reads live ROS 2 state over rosbridge when it can reach one, and runs a
+ * self-contained simulation when it cannot, so the page is never blank in
+ * front of a demo audience. Which of the two is running is always stated in
+ * the pill at the top of the map; it never pretends simulated numbers are
+ * real ones.
+ *
+ * Override anything from the query string:
+ *   index.html?ros=ws://192.168.178.138:9090
+ *             &video=http://192.168.178.138:8080/stream?topic=/webcam/image_raw
+ *             &demo=1
+ * ======================================================================== */
+
+const Q = new URLSearchParams(location.search);
+
+const CONFIG = {
+  // rosbridge_server websocket. Start it next to Nav2:
+  //   ros2 launch rosbridge_server rosbridge_websocket_launch.xml
+  rosUrl: Q.get('ros') || 'ws://localhost:9090',
+
+  // Optional web_video_server MJPEG stream. Left empty, the camera panel
+  // falls back to the compressed image topic over rosbridge.
+  videoUrl: Q.get('video') || '',
+
+  forceDemo: Q.get('demo') === '1',
+  connectTimeoutMs: 4000,
+
+  topics: {
+    siloStatus:   '/silo/status',                     // std_msgs/String  (JSON, schema in README)
+    weight:       '/loadcell/weight',                 // std_msgs/Float32 kg in the mixer
+    motor0:       '/mixer/motor_0',                   // std_msgs/Float32 -1..1
+    motor1:       '/mixer/motor_1',                   // std_msgs/Float32 -1..1
+    smState:      '/state_machine/state',             // std_msgs/String
+    pose:         '/amcl_pose',                       // geometry_msgs/PoseWithCovarianceStamped
+    map:          '/map',                             // nav_msgs/OccupancyGrid
+    scan:         '/scan',                            // sensor_msgs/LaserScan
+    plan:         '/plan',                            // nav_msgs/Path
+    localPlan:    '/local_plan',                      // nav_msgs/Path
+    landmarks:    '/landmarks/state',                 // std_msgs/String  (JSON)
+    dispenser:    '/dispenser/status',                // std_msgs/String
+    image:        '/webcam/image_raw/compressed',     // sensor_msgs/CompressedImage
+  },
+};
+
+const FEEDS = {
+  silage:      { label: 'Grass silage',  color: '#7ad17a' },
+  maize:       { label: 'Maize silage',  color: '#b8d96a' },
+  concentrate: { label: 'Concentrate',   color: '#ffb340' },
+  mineral:     { label: 'Mineral mix',   color: '#9d8cff' },
+  straw:       { label: 'Chopped straw', color: '#e8d07a' },
+  water:       { label: 'Water',         color: '#55c7f2' },
+};
+
+/* --------------------------------------------------------------- state --- */
+
+const S = {
+  source: 'connecting',          // 'live' | 'demo' | 'connecting' | 'down'
+  silos: [],                     // see makeDemoSilos() for the shape
+  selected: null,                // silo id
+  filter: 'all',
+  query: '',
+  robot: { x: 6.0, y: 3.4, yaw: 0, v: 0.0 },
+  scan: [],                      // [{x, y}] in map frame
+  plan: [],                      // [{x, y}]
+  localPlan: [],
+  mixerKg: 0,
+  mixerTargetKg: 0,
+  motors: [0, 0],
+  smState: 'INIT',
+  batch: { name: '—', startedAt: null, pct: 0 },
+  grid: null,                    // live OccupancyGrid, when one arrives
+  view: { follow: true, pxPerM: 86, cx: 6.0, cy: 3.4 },
+  videoStamp: null,
+  lastUpdate: 0,
+};
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fmt = (v, d = 1) => (v == null || Number.isNaN(v) ? '—' : v.toFixed(d));
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+/* ===========================================================================
+ * Demo world
+ *
+ * A barn 12 m x 7 m: a row of silos along the north wall, a feed alley the
+ * robot drives down, two cow pens to the south, and the mixer dock at the
+ * west end. Only used when there is no rosbridge to talk to.
+ * ======================================================================== */
+
+const WORLD = {
+  w: 12, h: 7,
+  walls: [
+    // outer shell, as [x, y, w, h] in metres
+    [0, 0, 12, 0.18], [0, 6.82, 12, 0.18],
+    [0, 0, 0.18, 7], [11.82, 0, 0.18, 7],
+    // pen partitions to the south
+    [2.2, 0.18, 0.16, 2.1], [6.0, 0.18, 0.16, 2.1], [9.4, 0.18, 0.16, 2.1],
+    [2.2, 2.26, 7.36, 0.16],
+    // mixer dock bay at the west end
+    [0.18, 4.3, 1.5, 0.16],
+  ],
+  zones: [
+    { label: 'PEN A',      x: 3.0, y: 1.1 },
+    { label: 'PEN B',      x: 7.4, y: 1.1 },
+    { label: 'FEED ALLEY', x: 6.0, y: 3.3 },
+    { label: 'MIXER DOCK', x: 0.95, y: 5.3 },
+  ],
+};
+
+function makeDemoSilos() {
+  const defs = [
+    ['S1', 'silage',      6.0,  0.86, 'dispensing'],
+    ['S2', 'maize',       4.0,  0.78, 'queued'],
+    ['S3', 'concentrate', 1.5,  0.46, 'queued'],
+    ['S4', 'mineral',     0.35, 0.09, 'low'],
+    ['S5', 'straw',       2.0,  0.63, 'idle'],
+    ['S6', 'water',       3.0,  0.92, 'fault'],
+  ];
+  return defs.map(([id, feed, targetKg, fill, state], i) => ({
+    id,
+    name: `Silo ${id.slice(1)}`,
+    feed,
+    x: 1.5 + i * 1.85,            // position along the north wall
+    y: 6.25,
+    fillPct: fill * 100,
+    capacityKg: 240,
+    gatePct: state === 'dispensing' ? 62 : 0,
+    flowKgs: state === 'dispensing' ? 0.34 : 0,
+    dispensedKg: state === 'dispensing' ? 1.4 : 0,
+    targetKg,
+    state,
+    tempC: 18 + i * 0.7,
+    lastSeen: Date.now(),
+  }));
+}
+
+/* ------------------------------------------------------------ simulation - */
+
+const sim = {
+  t: 0,
+  legIdx: 0,
+  // the robot works the silo row west to east, then returns to the dock
+  route: [],
+  init() {
+    S.silos = makeDemoSilos();
+    S.selected = 'S1';
+    S.mixerTargetKg = S.silos.reduce((a, s) => a + s.targetKg, 0);
+    S.mixerKg = 1.4;
+    S.batch = { name: 'Morning ration · Pen A', startedAt: Date.now() - 214000, pct: 0 };
+    S.smState = 'GO_TO_ACTION_POINT';
+    this.route = S.silos.map((s) => ({ x: s.x, y: 5.2 }))
+      .concat([{ x: 0.95, y: 5.0 }]);
+    S.robot = { x: 1.5, y: 5.2, yaw: 0, v: 0.22 };
+  },
+
+  step(dt) {
+    this.t += dt;
+    const active = S.silos.find((s) => s.state === 'dispensing');
+    const goal = this.route[this.legIdx] || this.route[0];
+
+    // drive toward the current leg
+    const dx = goal.x - S.robot.x;
+    const dy = goal.y - S.robot.y;
+    const dist = Math.hypot(dx, dy);
+    const want = Math.atan2(dy, dx);
+    let dyaw = ((want - S.robot.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    S.robot.yaw += clamp(dyaw, -1.6 * dt, 1.6 * dt);
+
+    const parked = active && dist < 0.12;
+    S.robot.v = parked ? 0 : clamp(dist, 0, 1) * 0.3;
+    if (!parked) {
+      S.robot.x += Math.cos(S.robot.yaw) * S.robot.v * dt;
+      S.robot.y += Math.sin(S.robot.yaw) * S.robot.v * dt;
+    }
+    if (dist < 0.12 && !active) {
+      this.legIdx = (this.legIdx + 1) % this.route.length;
+    }
+
+    // dispense from the active silo into the mixer
+    if (active) {
+      S.smState = 'DISPENSING';
+      const wobble = 1 + Math.sin(this.t * 2.3) * 0.08;
+      active.flowKgs = (active.gatePct / 100) * 0.55 * wobble;
+      const added = active.flowKgs * dt;
+      active.dispensedKg += added;
+      S.mixerKg += added;
+      active.fillPct = clamp(active.fillPct - (added / active.capacityKg) * 100, 0, 100);
+
+      // Close the gate as the target nears, the way a real controller would,
+      // but never to zero while there is still feed owed -- a taper that
+      // reaches 0 first stalls the leg at 5.99 of 6.00 kg.
+      const left = active.targetKg - active.dispensedKg;
+      active.gatePct = left > 0 ? clamp(Math.round(left * 45), 8, 70) : 0;
+
+      if (active.dispensedKg >= active.targetKg) {
+        active.state = 'done';
+        active.gatePct = 0;
+        active.flowKgs = 0;
+        const next = S.silos.find((s) => s.state === 'queued');
+        if (next) {
+          next.state = 'dispensing';
+          next.gatePct = 58;
+          this.legIdx = S.silos.indexOf(next);
+          S.selected = next.id;
+          toast(`${next.name} selected · ${FEEDS[next.feed].label}`);
+        } else {
+          S.smState = 'MIXING';
+        }
+      }
+    } else {
+      S.smState = S.mixerKg > 0 ? 'MIXING' : 'GO_TO_ACTION_POINT';
+    }
+
+    S.motors[0] = S.smState === 'MIXING' ? 0.62 + Math.sin(this.t) * 0.05 : 0;
+    S.motors[1] = S.smState === 'MIXING' ? 0.58 + Math.cos(this.t * 1.2) * 0.05 : 0;
+    S.batch.pct = clamp((S.mixerKg / S.mixerTargetKg) * 100, 0, 100);
+
+    S.scan = castScan(S.robot);
+    S.plan = planPath(S.robot, goal);
+    S.localPlan = S.plan.slice(0, 5);
+    S.lastUpdate = Date.now();
+  },
+};
+
+/** Ray-cast a 2D lidar sweep against the demo walls. */
+function castScan(robot) {
+  const pts = [];
+  const RANGE = 4.2;
+  for (let i = 0; i < 220; i++) {
+    const a = robot.yaw + (i / 220) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    let hit = null;
+    for (let r = 0.18; r < RANGE; r += 0.045) {
+      const x = robot.x + ca * r;
+      const y = robot.y + sa * r;
+      if (x < 0 || y < 0 || x > WORLD.w || y > WORLD.h) break;
+      if (WORLD.walls.some(([wx, wy, ww, wh]) =>
+            x >= wx && x <= wx + ww && y >= wy && y <= wy + wh)) {
+        hit = { x, y };
+        break;
+      }
+    }
+    if (hit) pts.push(hit);
+  }
+  return pts;
+}
+
+/** A plausible global plan: out into the alley, along it, then in to the goal. */
+function planPath(robot, goal) {
+  const alleyY = 5.0;
+  const pts = [{ x: robot.x, y: robot.y }];
+  if (Math.abs(robot.y - alleyY) > 0.1) pts.push({ x: robot.x, y: alleyY });
+  pts.push({ x: goal.x, y: alleyY });
+  pts.push({ x: goal.x, y: goal.y });
+  // round the corners a little so it reads as a planned path, not a polyline
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    for (let t = 0; t < 1; t += 0.08) {
+      out.push({
+        x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+        y: pts[i].y + (pts[i + 1].y - pts[i].y) * t,
+      });
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+/* ===========================================================================
+ * Live ROS
+ *
+ * Everything here is best-effort. A topic that is not published simply never
+ * fires, and the panel it feeds keeps its last value with a stale stamp --
+ * which is the honest display for a robot whose WiFi dropped.
+ * ======================================================================== */
+
+const ros = {
+  handle: null,
+  connected: false,
+
+  connect() {
+    if (CONFIG.forceDemo) return this.fallback('demo requested');
+    if (typeof ROSLIB === 'undefined') return this.fallback('roslibjs unavailable');
+
+    let settled = false;
+    const give_up = setTimeout(() => {
+      if (!settled) { settled = true; this.fallback('no rosbridge'); }
+    }, CONFIG.connectTimeoutMs);
+
+    try {
+      this.handle = new ROSLIB.Ros({ url: CONFIG.rosUrl });
+    } catch (e) {
+      clearTimeout(give_up);
+      return this.fallback('bad rosbridge url');
+    }
+
+    this.handle.on('connection', () => {
+      settled = true;
+      clearTimeout(give_up);
+      this.connected = true;
+      S.source = 'live';
+      this.subscribe();
+      setStatus();
+      toast(`Connected to ${CONFIG.rosUrl}`);
+    });
+    this.handle.on('error', () => {
+      if (!settled) { settled = true; clearTimeout(give_up); this.fallback('rosbridge error'); }
+    });
+    this.handle.on('close', () => {
+      if (this.connected) {
+        this.connected = false;
+        this.fallback('rosbridge closed');
+      }
+    });
+  },
+
+  fallback(why) {
+    S.source = 'demo';
+    S.demoReason = why;
+    if (!S.silos.length) sim.init();
+    setStatus();
+  },
+
+  sub(name, type, cb) {
+    const t = new ROSLIB.Topic({ ros: this.handle, name, messageType: type });
+    t.subscribe((msg) => { try { cb(msg); } catch (e) { /* malformed message */ } });
+    return t;
+  },
+
+  subscribe() {
+    const T = CONFIG.topics;
+
+    // --- the silo panel's own contract (see dashboard/README.md) ----------
+    this.sub(T.siloStatus, 'std_msgs/String', (m) => {
+      const data = JSON.parse(m.data);
+      S.silos = (data.silos || []).map((s) => ({
+        id: s.id,
+        name: s.name || `Silo ${s.id}`,
+        feed: s.feed in FEEDS ? s.feed : 'silage',
+        x: s.x ?? 0, y: s.y ?? 0,
+        fillPct: s.fill_pct ?? 0,
+        capacityKg: s.capacity_kg ?? 240,
+        gatePct: s.gate_open_pct ?? 0,
+        flowKgs: s.flow_kgps ?? 0,
+        dispensedKg: s.dispensed_kg ?? 0,
+        targetKg: s.target_kg ?? 0,
+        state: s.state || 'idle',
+        tempC: s.temp_c,
+        lastSeen: Date.now(),
+      }));
+      if (data.batch) {
+        S.batch.name = data.batch.name || S.batch.name;
+        S.mixerTargetKg = data.batch.target_kg ?? S.mixerTargetKg;
+      }
+      if (data.active && !S.selected) S.selected = data.active;
+      if (!S.selected && S.silos.length) S.selected = S.silos[0].id;
+      S.lastUpdate = Date.now();
+    });
+
+    this.sub(T.weight, 'std_msgs/Float32', (m) => { S.mixerKg = m.data; S.lastUpdate = Date.now(); });
+    this.sub(T.motor0, 'std_msgs/Float32', (m) => { S.motors[0] = m.data; });
+    this.sub(T.motor1, 'std_msgs/Float32', (m) => { S.motors[1] = m.data; });
+    this.sub(T.smState, 'std_msgs/String', (m) => { S.smState = m.data; });
+    this.sub(T.dispenser, 'std_msgs/String', (m) => { S.dispenserNote = m.data; });
+
+    this.sub(T.pose, 'geometry_msgs/PoseWithCovarianceStamped', (m) => {
+      const p = m.pose.pose;
+      S.robot.x = p.position.x;
+      S.robot.y = p.position.y;
+      S.robot.yaw = yawOf(p.orientation);
+      S.lastUpdate = Date.now();
+    });
+
+    this.sub(T.map, 'nav_msgs/OccupancyGrid', (m) => {
+      S.grid = {
+        w: m.info.width,
+        h: m.info.height,
+        res: m.info.resolution,
+        ox: m.info.origin.position.x,
+        oy: m.info.origin.position.y,
+        data: m.data,
+      };
+    });
+
+    this.sub(T.scan, 'sensor_msgs/LaserScan', (m) => {
+      const pts = [];
+      for (let i = 0; i < m.ranges.length; i += 2) {
+        const r = m.ranges[i];
+        if (!isFinite(r) || r < m.range_min || r > m.range_max) continue;
+        // The scan is in the lidar frame; without a TF client the robot pose
+        // is the best approximation, which is right to within the mount.
+        const a = m.angle_min + i * m.angle_increment + S.robot.yaw;
+        pts.push({ x: S.robot.x + Math.cos(a) * r, y: S.robot.y + Math.sin(a) * r });
+      }
+      S.scan = pts;
+    });
+
+    const path = (msg) => (msg.poses || []).map((p) => ({
+      x: p.pose.position.x, y: p.pose.position.y,
+    }));
+    this.sub(T.plan, 'nav_msgs/Path', (m) => { S.plan = path(m); });
+    this.sub(T.localPlan, 'nav_msgs/Path', (m) => { S.localPlan = path(m); });
+
+    this.sub(T.landmarks, 'std_msgs/String', (m) => {
+      const d = JSON.parse(m.data);
+      S.landmarks = Object.entries(d.landmarks || {}).map(([name, e]) => ({
+        name, x: e.x, y: e.y,
+      }));
+    });
+
+    this.sub(T.image, 'sensor_msgs/CompressedImage', (m) => {
+      $('video-img').src = 'data:image/jpeg;base64,' + m.data;
+      S.videoStamp = Date.now();
+    });
+  },
+};
+
+function yawOf(q) {
+  return Math.atan2(2 * (q.w * q.z + q.x * q.y),
+                    1 - 2 * (q.y * q.y + q.z * q.z));
+}
+
+/* ===========================================================================
+ * Map
+ * ======================================================================== */
+
+const mapCanvas = $('map');
+const ctx = mapCanvas.getContext('2d');
+
+function fitCanvas(canvas, c) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect();
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return r;
+}
+
+function drawMap() {
+  const r = fitCanvas(mapCanvas, ctx);
+  const W = r.width, H = r.height;
+
+  const k = S.view.pxPerM;
+  if (S.view.follow) {
+    // Follow the robot, but never past the edge of the mapped area: panning
+    // into blank space off the side of the barn tells an operator nothing.
+    const b = worldBounds();
+    const halfW = r.width / 2 / k, halfH = r.height / 2 / k;
+    const tx = b.w <= halfW * 2 ? (b.x0 + b.x1) / 2
+      : clamp(S.robot.x, b.x0 + halfW, b.x1 - halfW);
+    const ty = b.h <= halfH * 2 ? (b.y0 + b.y1) / 2
+      : clamp(S.robot.y, b.y0 + halfH, b.y1 - halfH);
+    S.view.cx += (tx - S.view.cx) * 0.08;
+    S.view.cy += (ty - S.view.cy) * 0.08;
+  }
+  // world -> screen; y flips, because the map frame points up and canvas down
+  const sx = (x) => W / 2 + (x - S.view.cx) * k;
+  const sy = (y) => H / 2 - (y - S.view.cy) * k;
+
+  ctx.fillStyle = '#d8dade';
+  ctx.fillRect(0, 0, W, H);
+
+  drawGridLines(sx, sy, k, W, H);
+  if (S.grid) drawOccupancy(sx, sy, k); else drawDemoWalls(sx, sy, k);
+  drawCostmap(sx, sy, k);
+  drawZoneLabels(sx, sy);
+  drawSilos(sx, sy, k);
+  drawLandmarks(sx, sy, k);
+  drawPolyline(S.plan, sx, sy, '#2fd45f', 3.5);
+  drawPolyline(S.localPlan, sx, sy, '#f0c419', 3);
+  drawScan(sx, sy);
+  drawRobot(sx, sy, k);
+}
+
+/** Extent of whatever map is being drawn, live grid or demo barn. */
+function worldBounds() {
+  if (S.grid) {
+    const w = S.grid.w * S.grid.res, h = S.grid.h * S.grid.res;
+    return { x0: S.grid.ox, y0: S.grid.oy, x1: S.grid.ox + w, y1: S.grid.oy + h, w, h };
+  }
+  return { x0: 0, y0: 0, x1: WORLD.w, y1: WORLD.h, w: WORLD.w, h: WORLD.h };
+}
+
+function drawGridLines(sx, sy, k, W, H) {
+  ctx.strokeStyle = 'rgba(0,0,0,.05)';
+  ctx.lineWidth = 1;
+  const step = k >= 48 ? 1 : 2;                 // metres between lines
+  const x0 = Math.floor(S.view.cx - W / 2 / k);
+  const x1 = Math.ceil(S.view.cx + W / 2 / k);
+  const y0 = Math.floor(S.view.cy - H / 2 / k);
+  const y1 = Math.ceil(S.view.cy + H / 2 / k);
+  ctx.beginPath();
+  for (let x = x0; x <= x1; x += step) { ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); }
+  for (let y = y0; y <= y1; y += step) { ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); }
+  ctx.stroke();
+}
+
+function drawDemoWalls(sx, sy, k) {
+  ctx.fillStyle = '#1b1d1f';
+  for (const [x, y, w, h] of WORLD.walls) {
+    ctx.fillRect(sx(x), sy(y + h), w * k, h * k);
+  }
+}
+
+function drawOccupancy(sx, sy, k) {
+  const g = S.grid;
+  const cell = g.res * k;
+  for (let j = 0; j < g.h; j++) {
+    for (let i = 0; i < g.w; i++) {
+      const v = g.data[j * g.w + i];
+      if (v < 0) continue;                      // unknown: leave as background
+      if (v < 25) ctx.fillStyle = '#eceef0';    // free
+      else if (v < 65) continue;                // ambiguous
+      else ctx.fillStyle = '#1b1d1f';           // occupied
+      const x = g.ox + i * g.res;
+      const y = g.oy + j * g.res;
+      ctx.fillRect(sx(x), sy(y + g.res), cell + 0.6, cell + 0.6);
+    }
+  }
+}
+
+/** The inflation layer, as a soft halo around whatever the lidar is seeing. */
+function drawCostmap(sx, sy, k) {
+  if (!S.scan.length) return;
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  for (let i = 0; i < S.scan.length; i += 3) {
+    const p = S.scan[i];
+    const x = sx(p.x), y = sy(p.y);
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, 0.42 * k);
+    grad.addColorStop(0, '#b429d6');
+    grad.addColorStop(1, 'rgba(180,41,214,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, 0.42 * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawZoneLabels(sx, sy) {
+  if (S.grid) return;                           // live map carries its own
+  ctx.fillStyle = 'rgba(0,0,0,.34)';
+  ctx.font = '600 10px ' + getComputedStyle(document.body).fontFamily;
+  ctx.textAlign = 'center';
+  for (const z of WORLD.zones) {
+    ctx.fillText(z.label, sx(z.x), sy(z.y));
+  }
+}
+
+function drawScan(sx, sy) {
+  ctx.fillStyle = '#e8372a';
+  for (const p of S.scan) {
+    ctx.fillRect(sx(p.x) - 1.3, sy(p.y) - 1.3, 2.6, 2.6);
+  }
+}
+
+function drawPolyline(pts, sx, sy, color, width) {
+  if (!pts || pts.length < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(sx(pts[0].x), sy(pts[0].y));
+  for (const p of pts.slice(1)) ctx.lineTo(sx(p.x), sy(p.y));
+  ctx.stroke();
+}
+
+/** Each silo as a hopper on the wall, with a gate that opens on the map. */
+function drawSilos(sx, sy, k) {
+  const font = getComputedStyle(document.body).fontFamily;
+  for (const s of S.silos) {
+    const x = sx(s.x), y = sy(s.y);
+    const w = 0.62 * k, h = 0.5 * k;
+    const color = FEEDS[s.feed]?.color || '#7ad17a';
+    const selected = s.id === S.selected;
+
+    // body, filled to the silo's level
+    ctx.fillStyle = '#ffffff';
+    roundRect(x - w / 2, y - h / 2, w, h, 5);
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    roundRect(x - w / 2, y - h / 2, w, h, 5);
+    ctx.clip();
+    ctx.fillStyle = color;
+    const fh = (s.fillPct / 100) * h;
+    ctx.fillRect(x - w / 2, y + h / 2 - fh, w, fh);
+    ctx.restore();
+
+    ctx.strokeStyle = selected ? '#2f80ff' : 'rgba(0,0,0,.45)';
+    ctx.lineWidth = selected ? 2.5 : 1.4;
+    roundRect(x - w / 2, y - h / 2, w, h, 5);
+    ctx.stroke();
+
+    // the gate: a mouth under the hopper, as wide as the opening
+    const gw = (s.gatePct / 100) * w * 0.8;
+    ctx.fillStyle = s.gatePct > 0 ? '#2fd45f' : 'rgba(0,0,0,.4)';
+    ctx.fillRect(x - Math.max(gw, 2) / 2, y + h / 2, Math.max(gw, 2), 4);
+
+    // falling feed, while the gate is open
+    if (s.gatePct > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = color;
+      const t = Date.now() / 90;
+      for (let i = 0; i < 5; i++) {
+        const dy = ((t + i * 11) % 34) / 34;
+        ctx.fillRect(x - 1.5 + Math.sin(t / 5 + i) * 2, y + h / 2 + 5 + dy * 0.7 * k, 3, 4);
+      }
+      ctx.restore();
+    }
+
+    // name tag
+    ctx.font = '600 11px ' + font;
+    ctx.textAlign = 'center';
+    const label = `${s.id} · ${Math.round(s.fillPct)}%`;
+    const tw = ctx.measureText(label).width + 14;
+    ctx.fillStyle = selected ? '#2f80ff' : 'rgba(255,255,255,.95)';
+    roundRect(x - tw / 2, y - h / 2 - 23, tw, 17, 8);
+    ctx.fill();
+    ctx.fillStyle = selected ? '#ffffff' : '#1b1d1f';
+    ctx.fillText(label, x, y - h / 2 - 11);
+  }
+}
+
+/** Fused landmark estimates from /landmarks/state, when the mapper is up. */
+function drawLandmarks(sx, sy, k) {
+  if (!S.landmarks || !S.landmarks.length) return;
+  const font = getComputedStyle(document.body).fontFamily;
+  ctx.textAlign = 'center';
+  for (const l of S.landmarks) {
+    const x = sx(l.x), y = sy(l.y);
+    ctx.fillStyle = 'rgba(255,159,10,.85)';
+    ctx.beginPath();
+    ctx.arc(x, y, 0.1 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '600 10px ' + font;
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.fillText(l.name, x, y - 0.14 * k);
+  }
+}
+
+function drawRobot(sx, sy, k) {
+  const x = sx(S.robot.x), y = sy(S.robot.y);
+  const rad = 0.17 * k;
+
+  ctx.fillStyle = 'rgba(47,128,255,.18)';
+  ctx.beginPath(); ctx.arc(x, y, rad * 2.1, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = '#2fd45f';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x, y, rad - 2, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-S.robot.yaw);
+  ctx.fillStyle = '#2f80ff';
+  ctx.beginPath();
+  ctx.moveTo(rad * 0.72, 0);
+  ctx.lineTo(-rad * 0.45, -rad * 0.55);
+  ctx.lineTo(-rad * 0.45, rad * 0.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // callout with the live speed and load
+  const font = getComputedStyle(document.body).fontFamily;
+  const line1 = 'Mixer bot';
+  const line2 = `${S.smState.replace(/_/g, ' ').toLowerCase()} · ${fmt(S.robot.v, 2)} m/s`;
+  ctx.font = '620 13px ' + font;
+  const w1 = ctx.measureText(line1).width;
+  ctx.font = '12px ' + font;
+  const w2 = ctx.measureText(line2).width;
+  const bw = Math.max(w1, w2) + 26;
+  const bx = x - bw / 2, by = y - rad - 56;
+
+  ctx.fillStyle = 'rgba(255,255,255,.97)';
+  ctx.shadowColor = 'rgba(0,0,0,.2)';
+  ctx.shadowBlur = 12;
+  roundRect(bx, by, bw, 44, 10);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, by + 44); ctx.lineTo(x, by + 51); ctx.lineTo(x + 6, by + 44);
+  ctx.closePath(); ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1b1d1f';
+  ctx.font = '620 13px ' + font;
+  ctx.fillText(line1, bx + 13, by + 19);
+  ctx.fillStyle = '#5c646c';
+  ctx.font = '12px ' + font;
+  ctx.fillText(line2, bx + 13, by + 35);
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/* ===========================================================================
+ * Panels
+ * ======================================================================== */
+
+const STATES = {
+  dispensing: { label: 'Dispensing', dot: 'live', tag: 'is-ok' },
+  queued:     { label: 'Queued',     dot: 'warn', tag: 'is-warn' },
+  done:       { label: 'Delivered',  dot: 'ok',   tag: 'is-ok' },
+  idle:       { label: 'Idle',       dot: '',     tag: '' },
+  low:        { label: 'Low level',  dot: 'bad',  tag: 'is-bad' },
+  fault:      { label: 'Gate fault', dot: 'bad',  tag: 'is-bad' },
+};
+
+function setStatus() {
+  const pill = $('status-pill');
+  pill.classList.remove('demo', 'down');
+  if (S.source === 'live') {
+    $('status-badge').textContent = '✓';
+    $('status-text').textContent = 'ROS 2 connected';
+    $('status-detail').textContent = `· ${CONFIG.topics.siloStatus} · ${CONFIG.rosUrl}`;
+  } else if (S.source === 'demo') {
+    pill.classList.add('demo');
+    $('status-badge').textContent = '!';
+    $('status-text').textContent = 'Simulated data';
+    $('status-detail').textContent = `· ${S.demoReason} at ${CONFIG.rosUrl}`;
+  } else {
+    $('status-badge').textContent = '…';
+    $('status-text').textContent = 'connecting…';
+    $('status-detail').textContent = `· ${CONFIG.rosUrl}`;
+  }
+}
+
+function visibleSilos() {
+  return S.silos.filter((s) => {
+    if (S.query && !(`${s.name} ${s.id} ${FEEDS[s.feed]?.label || ''}`)
+        .toLowerCase().includes(S.query)) return false;
+    if (S.filter === 'dispensing') return s.state === 'dispensing';
+    if (S.filter === 'queued') return s.state === 'queued';
+    if (S.filter === 'alerts') return s.state === 'low' || s.state === 'fault';
+    return true;
+  });
+}
+
+function renderList() {
+  const list = $('silo-list');
+  const items = visibleSilos();
+
+  // Rebuild only when the set of rows changes; otherwise patch in place, so
+  // the list does not flicker at 20 Hz.
+  const key = items.map((s) => s.id).join(',') + '|' + S.selected;
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.innerHTML = '';
+    for (const s of items) {
+      const el = document.createElement('button');
+      el.className = 'silo';
+      el.dataset.id = s.id;
+      el.setAttribute('role', 'option');
+      el.innerHTML = `
+        <span class="hopper"><span class="hopper-shell">
+          <span class="hopper-fill"></span><span class="hopper-gate"></span>
+        </span></span>
+        <span>
+          <span class="silo-name"><span class="label"></span><span class="silo-num"></span></span>
+          <span class="silo-sub"><span class="dot"></span><span class="txt"></span></span>
+          <span class="gatebar"><span></span></span>
+        </span>`;
+      el.addEventListener('click', () => { S.selected = s.id; render(); });
+      list.appendChild(el);
+    }
+  }
+
+  for (const el of list.children) {
+    const s = S.silos.find((x) => x.id === el.dataset.id);
+    if (!s) continue;
+    const meta = STATES[s.state] || STATES.idle;
+    const color = FEEDS[s.feed]?.color || 'var(--ok)';
+
+    el.setAttribute('aria-selected', s.id === S.selected);
+    el.querySelector('.hopper-fill').style.height = `${clamp(s.fillPct, 0, 100)}%`;
+    el.querySelector('.hopper-fill').style.background = color;
+    el.querySelector('.hopper-gate').classList.toggle('open', s.gatePct > 0);
+    el.querySelector('.label').textContent = s.name;
+    el.querySelector('.silo-num').textContent = `${Math.round(s.fillPct)}%`;
+    el.querySelector('.dot').className = `dot ${meta.dot}`;
+    el.querySelector('.txt').textContent = s.gatePct > 0
+      ? `${meta.label} · gate ${Math.round(s.gatePct)}% · ${fmt(s.flowKgs, 2)} kg/s`
+      : `${meta.label} · ${FEEDS[s.feed]?.label || s.feed}`;
+    const bar = el.querySelector('.gatebar span');
+    bar.style.width = `${clamp(s.gatePct, 0, 100)}%`;
+    bar.style.background = s.state === 'fault' ? 'var(--bad)' : 'var(--ok)';
+  }
+
+  const open = S.silos.filter((s) => s.gatePct > 0).length;
+  $('sidebar-sub').textContent =
+    `${S.silos.length} silos · ${open} gate${open === 1 ? '' : 's'} open · Barn 1`;
+
+  const ok = S.silos.filter((s) => s.fillPct >= 40).length;
+  const low = S.silos.filter((s) => s.fillPct < 40 && s.fillPct >= 12).length;
+  const crit = S.silos.filter((s) => s.fillPct < 12 || s.state === 'fault').length;
+  const bars = $('healthbar').children;
+  bars[0].style.flexGrow = Math.max(ok, 0.001);
+  bars[1].style.flexGrow = Math.max(low, 0.001);
+  bars[2].style.flexGrow = Math.max(crit, 0.001);
+  const avg = S.silos.length
+    ? S.silos.reduce((a, s) => a + s.fillPct, 0) / S.silos.length : 0;
+  $('foot-stat').textContent =
+    `Avg level ${Math.round(avg)}% · mixer ${fmt(S.mixerKg, 1)} / ${fmt(S.mixerTargetKg, 1)} kg`;
+}
+
+function renderDetail() {
+  const s = S.silos.find((x) => x.id === S.selected);
+  const panel = $('detail');
+  if (!s) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+
+  const meta = STATES[s.state] || STATES.idle;
+  $('d-name').textContent = `${s.name} · ${FEEDS[s.feed]?.label || s.feed}`;
+  $('d-state').className = `state-tag ${meta.tag}`;
+  $('d-state-text').textContent = s.gatePct > 0
+    ? `${meta.label} · gate ${Math.round(s.gatePct)}% open`
+    : meta.label;
+
+  const age = (Date.now() - (S.lastUpdate || Date.now())) / 1000;
+  $('d-stamp').textContent = age < 2 ? 'Updated just now' : `Updated ${Math.round(age)} s ago`;
+
+  const arc = $('d-gauge-arc');
+  const C = 2 * Math.PI * 46;
+  arc.setAttribute('stroke-dasharray', C);
+  arc.setAttribute('stroke-dashoffset', C * (1 - clamp(s.fillPct, 0, 100) / 100));
+  arc.setAttribute('stroke', s.fillPct < 12 ? 'var(--bad)'
+    : s.fillPct < 40 ? 'var(--warn)' : (FEEDS[s.feed]?.color || 'var(--ok)'));
+  $('d-fill').textContent = `${Math.round(s.fillPct)}%`;
+  $('d-fill-note').textContent =
+    `≈ ${fmt(s.capacityKg * s.fillPct / 100, 0)} kg of ${fmt(s.capacityKg, 0)} kg`;
+
+  $('d-gate').textContent = Math.round(s.gatePct);
+  $('d-flow').textContent = fmt(s.flowKgs, 2);
+  $('d-dispensed').textContent = fmt(s.dispensedKg, 2);
+  $('d-load').textContent = fmt(S.mixerKg, 2);
+
+  $('d-task').textContent = S.batch.name;
+  const pct = clamp(S.batch.pct, 0, 100);
+  $('d-progress').style.width = `${pct}%`;
+  const started = S.batch.startedAt
+    ? new Date(S.batch.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '—';
+  $('d-progress-left').textContent =
+    `Started ${started} · mixer ${S.motors.some((m) => Math.abs(m) > 0.02)
+      ? `${Math.round(S.motors[0] * 100)}% / ${Math.round(S.motors[1] * 100)}%` : 'stopped'}`;
+  $('d-progress-right').textContent = `${Math.round(pct)}% of ration`;
+
+  renderRecipe();
+  $('btn-pause').textContent = s.gatePct > 0 ? 'Hold gate' : 'Open gate';
+}
+
+function renderRecipe() {
+  const host = $('d-recipe');
+  const total = S.silos.reduce((a, s) => a + (s.targetKg || 0), 0) || 1;
+  const key = S.silos.map((s) => `${s.id}${Math.round(s.dispensedKg * 10)}`).join();
+  if (host.dataset.key === key) return;
+  host.dataset.key = key;
+  host.innerHTML = '';
+  for (const s of S.silos) {
+    if (!s.targetKg) continue;
+    const seg = document.createElement('div');
+    const done = s.dispensedKg >= s.targetKg * 0.999;
+    seg.className = 'recipe-seg' + (s.dispensedKg <= 0 ? ' pending' : '');
+    seg.style.flexGrow = s.targetKg / total;
+    seg.style.background = FEEDS[s.feed]?.color || 'var(--ok)';
+    seg.textContent = `${s.id} ${fmt(s.targetKg, 1)}kg${done ? ' ✓' : ''}`;
+    seg.title = `${s.name} · ${FEEDS[s.feed]?.label} · ${fmt(s.dispensedKg, 2)} of ${fmt(s.targetKg, 1)} kg`;
+    host.appendChild(seg);
+  }
+}
+
+/* ---------------------------------------------------------------- camera - */
+
+const vctx = $('video-overlay').getContext('2d');
+
+function renderVideo() {
+  const img = $('video-img');
+  const s = S.silos.find((x) => x.id === S.selected);
+
+  if (CONFIG.videoUrl && img.dataset.mode !== 'mjpeg') {
+    img.dataset.mode = 'mjpeg';
+    img.src = CONFIG.videoUrl;
+    $('video-topic').textContent = CONFIG.videoUrl.replace(/^https?:\/\//, '');
+  }
+
+  const live = S.videoStamp && Date.now() - S.videoStamp < 2000;
+  $('video-stamp').textContent = live
+    ? new Date(S.videoStamp).toLocaleTimeString([], { hour12: false })
+    : (S.source === 'live' ? 'no frames' : 'simulated view');
+  $('video-topic').textContent = CONFIG.videoUrl
+    ? CONFIG.videoUrl.replace(/^https?:\/\//, '')
+    : CONFIG.topics.image;
+  $('video-title').textContent = s ? `Front camera · ${s.name}` : 'Front camera';
+
+  // Without a real stream, draw the view the robot would have: the silo it is
+  // parked under, with the detector box the landmark model would put on it.
+  if (!live && !CONFIG.videoUrl) drawSimulatedView(s);
+  else drawDetectionBox(s);
+}
+
+function drawSimulatedView(s) {
+  const c = $('video-overlay');
+  const r = c.getBoundingClientRect();
+  if (!r.width) return;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr);
+  c.height = Math.round(r.height * dpr);
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = r.width, H = r.height;
+
+  // barn interior: floor, back wall, ceiling
+  const sky = vctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#2b2f33');
+  sky.addColorStop(0.52, '#4a5056');
+  sky.addColorStop(1, '#6a6459');
+  vctx.fillStyle = sky;
+  vctx.fillRect(0, 0, W, H);
+
+  // perspective floor lines toward a vanishing point
+  vctx.strokeStyle = 'rgba(255,255,255,.1)';
+  vctx.lineWidth = 1;
+  for (let i = -4; i <= 4; i++) {
+    vctx.beginPath();
+    vctx.moveTo(W / 2 + i * W * 0.22, H);
+    vctx.lineTo(W / 2 + i * 6, H * 0.52);
+    vctx.stroke();
+  }
+  vctx.fillStyle = 'rgba(0,0,0,.25)';
+  vctx.fillRect(0, H * 0.5, W, 3);
+
+  if (!s) return;
+
+  // the silo in front of the camera
+  const color = FEEDS[s.feed]?.color || '#7ad17a';
+  const bw = W * 0.3, bh = H * 0.42;
+  const bx = W / 2 - bw / 2, by = H * 0.1;
+  vctx.fillStyle = '#9aa0a6';
+  vctx.fillRect(bx, by, bw, bh);
+  vctx.fillStyle = color;
+  vctx.fillRect(bx + 4, by + bh * (1 - s.fillPct / 100) + 4, bw - 8, bh * (s.fillPct / 100) - 8);
+  // hopper cone and gate
+  vctx.fillStyle = '#7d848a';
+  vctx.beginPath();
+  vctx.moveTo(bx, by + bh);
+  vctx.lineTo(bx + bw, by + bh);
+  vctx.lineTo(bx + bw * 0.62, by + bh + H * 0.1);
+  vctx.lineTo(bx + bw * 0.38, by + bh + H * 0.1);
+  vctx.closePath();
+  vctx.fill();
+  const gateW = (s.gatePct / 100) * bw * 0.24;
+  vctx.fillStyle = s.gatePct > 0 ? '#1d1f21' : '#575d62';
+  vctx.fillRect(W / 2 - gateW / 2, by + bh + H * 0.1 - 2, Math.max(gateW, 3), 5);
+  if (s.gatePct > 0) {
+    vctx.fillStyle = color;
+    const t = Date.now() / 60;
+    for (let i = 0; i < 9; i++) {
+      const p = ((t + i * 13) % 60) / 60;
+      vctx.globalAlpha = 0.9 - p * 0.5;
+      vctx.fillRect(W / 2 - 3 + Math.sin(t / 7 + i) * gateW * 0.4,
+                    by + bh + H * 0.1 + p * H * 0.3, 5, 6);
+    }
+    vctx.globalAlpha = 1;
+  }
+
+  drawDetectionBox(s, { x: bx - 6, y: by - 6, w: bw + 12, h: bh + H * 0.1 + 12 });
+}
+
+function drawDetectionBox(s, box) {
+  if (!s) return;
+  const c = $('video-overlay');
+  const r = c.getBoundingClientRect();
+  if (!r.width) return;
+  if (!box) {
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(r.width * dpr);
+    c.height = Math.round(r.height * dpr);
+    vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    box = { x: r.width * 0.33, y: r.height * 0.12, w: r.width * 0.34, h: r.height * 0.6 };
+  }
+  vctx.strokeStyle = '#2fd45f';
+  vctx.lineWidth = 2;
+  vctx.strokeRect(box.x, box.y, box.w, box.h);
+
+  const label = `food_dispenser ${(0.82 + (s.gatePct / 1000)).toFixed(2)}`;
+  vctx.font = '600 11px ' + getComputedStyle(document.body).fontFamily;
+  const tw = vctx.measureText(label).width + 10;
+  vctx.fillStyle = '#2fd45f';
+  vctx.fillRect(box.x, box.y - 16, tw, 16);
+  vctx.fillStyle = '#0b2a14';
+  vctx.fillText(label, box.x + 5, box.y - 4);
+}
+
+/* ===========================================================================
+ * Wiring
+ * ======================================================================== */
+
+function render() {
+  renderList();
+  renderDetail();
+  renderVideo();
+}
+
+$('search').addEventListener('input', (e) => {
+  S.query = e.target.value.trim().toLowerCase();
+  render();
+});
+
+$('filters').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  S.filter = btn.dataset.filter;
+  for (const c of $('filters').children) {
+    c.setAttribute('aria-pressed', c === btn);
+  }
+  render();
+});
+
+$('btn-follow').addEventListener('click', (e) => {
+  S.view.follow = !S.view.follow;
+  e.currentTarget.setAttribute('aria-pressed', S.view.follow);
+  toast(S.view.follow ? 'Following the robot' : 'Map locked');
+});
+$('btn-zoom-in').addEventListener('click', () => {
+  S.view.pxPerM = clamp(S.view.pxPerM * 1.25, 20, 220);
+});
+$('btn-zoom-out').addEventListener('click', () => {
+  S.view.pxPerM = clamp(S.view.pxPerM / 1.25, 20, 220);
+});
+$('btn-detail-close').addEventListener('click', () => { S.selected = null; render(); });
+
+mapCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  S.view.pxPerM = clamp(S.view.pxPerM * (e.deltaY < 0 ? 1.1 : 1 / 1.1), 20, 220);
+}, { passive: false });
+
+// Click a silo on the map to select it.
+mapCanvas.addEventListener('click', (e) => {
+  const r = mapCanvas.getBoundingClientRect();
+  const k = S.view.pxPerM;
+  const wx = S.view.cx + (e.clientX - r.left - r.width / 2) / k;
+  const wy = S.view.cy - (e.clientY - r.top - r.height / 2) / k;
+  let best = null, bestD = 0.7;
+  for (const s of S.silos) {
+    const d = Math.hypot(s.x - wx, s.y - wy);
+    if (d < bestD) { best = s; bestD = d; }
+  }
+  if (best) { S.selected = best.id; render(); }
+});
+
+// Commands. Live, these publish; in simulation they move the simulated state,
+// so the page behaves the same either way.
+function publish(topic, type, msg, note) {
+  if (S.source === 'live' && ros.handle) {
+    new ROSLIB.Topic({ ros: ros.handle, name: topic, messageType: type })
+      .publish(new ROSLIB.Message(msg));
+    toast(`${note} → ${topic}`);
+  } else {
+    toast(`${note} (simulated — no rosbridge)`);
+  }
+}
+
+$('btn-pause').addEventListener('click', () => {
+  const s = S.silos.find((x) => x.id === S.selected);
+  if (!s) return;
+  const open = s.gatePct > 0;
+  s.gatePct = open ? 0 : 55;
+  s.flowKgs = open ? 0 : s.flowKgs;
+  if (!open && s.state !== 'dispensing') s.state = 'dispensing';
+  publish('/silo/gate_cmd', 'std_msgs/String',
+    { data: JSON.stringify({ id: s.id, gate_open_pct: s.gatePct }) },
+    open ? `Held ${s.name} gate` : `Opened ${s.name} gate`);
+  render();
+});
+
+$('btn-dock').addEventListener('click', () => {
+  publish('/silo/command', 'std_msgs/String',
+    { data: JSON.stringify({ action: 'return_to_dock' }) }, 'Return to dock');
+  if (S.source !== 'live') { sim.legIdx = sim.route.length - 1; }
+});
+
+$('btn-stop').addEventListener('click', () => {
+  for (const s of S.silos) { s.gatePct = 0; s.flowKgs = 0; }
+  S.motors = [0, 0];
+  S.smState = 'E_STOP';
+  publish('/Team2/cmd_vel', 'geometry_msgs/Twist',
+    { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }, 'E-stop');
+  render();
+});
+
+/* ------------------------------------------------------------------ loop - */
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  if (S.source !== 'live') sim.step(dt);
+  drawMap();
+  frame._acc = (frame._acc || 0) + dt;
+  if (frame._acc > 0.2) { frame._acc = 0; render(); }   // panels at 5 Hz
+  requestAnimationFrame(frame);
+}
+
+sim.init();                 // so the page has content before the socket answers
+setStatus();
+render();
+ros.connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
