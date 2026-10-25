@@ -24,15 +24,23 @@
 # covariance a lie; too large only makes it converge more slowly.
 
 landmarks:
+  food_dispenser:
+    model_classes: [food_dispenser, dispenser, feeder]
+    min_confidence: 0.65
+    bearing_sigma_deg: 3.0
+    range_sigma_m: 0.15
+    color: [0.2, 0.9, 0.3]
+    marker_scale_m: 0.25
+    note: A fixed food dispenser; use a consistent complete bounding box.
 
-  # The only landmark on this branch. The model has two classes, cow_head and
+  # The existing model has two classes, cow_head and
   # cow_body, and both are claimed here: a head poking out of a box and a
   # body half hidden behind one are equally a sighting of the cows, and the
   # mapper fuses every such view into one position. They are not split into
   # two landmarks because the mapper estimates one point per landmark; a
   # separate cow_head landmark would just be the same place counted twice.
   cow_enclosure:
-    model_classes: [cow_head, cow_body]
+    model_classes: [cow_enclosure, cow_stall, stall, cow_head, cow_body]
     # The model was checked on unseen video at 0.35. Raise this if
     # /landmarks/state shows views_rejected climbing from false positives.
     min_confidence: 0.35
