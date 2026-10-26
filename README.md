@@ -28,6 +28,40 @@ The active development branch for this work is:
 feature/slam_perception
 ```
 
+## Working without the robot
+
+Most of this workspace needs a Create 3, a lidar, a Raspberry Pi and an
+ESP32. Two things do not:
+
+**A fake robot.** `imdl_fake_robot` brings up twenty-eight nodes publishing
+every topic a real feed run publishes — the Create 3's `/Team2/*`, the lidar,
+Nav2 and slam_toolbox **with their real parameters**, the Pi's three valves
+and the ESP32's load cell — and drives a batch end to end in about two
+minutes:
+
+```bash
+ros2 launch imdl_fake_robot fake_stack.launch.py
+ros2 node list
+ros2 param get /amcl max_particles
+```
+
+It does not run Nav2 or SLAM; for that use `imdl_simulation`, which runs the
+real thing in Gazebo. See
+[`ros2_ws/src/imdl_fake_robot/README.md`](ros2_ws/src/imdl_fake_robot/README.md).
+
+**Two browser pages.** `dashboard/index.html` is the operator view and
+`dashboard/rviz.html` is an RViz-shaped engineering view that also shows the
+Nav2 and slam_toolbox parameters, the valve angles and the mixer load cell.
+Both need rosbridge, which the fake's launch file can start:
+
+```bash
+ros2 launch imdl_fake_robot fake_stack.launch.py rosbridge:=true
+```
+
+With no ROS installed at all, `python3 dashboard/fake_rosbridge.py` serves
+both pages and the same simulation out of the standard library. See
+[`dashboard/README.md`](dashboard/README.md).
+
 ## Repository Layout
 
 ```text
@@ -85,6 +119,13 @@ feature/slam_perception
                 ├── odom_tf_republisher.py
                 └── scan_timestamp_fixer.py
 ```
+
+The tree above covers the perception and SLAM packages. The workspace has
+since grown `imdl_autonomy` (Nav2 missions, the silo tracker, the landmark
+mapper), `imdl_simulation`, `imdl_statemachine`, `imdl_fake_robot`,
+`loadcell_wrapper`, `mixer_esp_driver` and `mixer_motor_wrapper`, plus
+`dashboard/`, `raspberry/` and `mixer_esp32/` outside the workspace; each has
+its own README.
 
 `yolo_seg/data/`, `yolo_seg/experiment/`, raw recordings, local generic
 weights, and Colcon build outputs are intentionally excluded from Git. The

@@ -1390,9 +1390,14 @@ const ros = {
 
     this.sub(T.landmarks, 'std_msgs/String', (m) => {
       const d = JSON.parse(m.data);
+      // landmark_estimation.Estimate.as_dict nests the coordinates under
+      // `position`; reading e.x gives undefined and draws every landmark on
+      // top of the origin.
       S.landmarks = Object.entries(d.landmarks || {}).map(([name, e]) => ({
-        name, x: e.x, y: e.y,
-      }));
+        name,
+        x: e.position ? e.position.x : e.x,
+        y: e.position ? e.position.y : e.y,
+      })).filter((l) => Number.isFinite(l.x) && Number.isFinite(l.y));
     });
 
     this.sub(T.image, 'sensor_msgs/CompressedImage', (m) => {

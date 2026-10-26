@@ -1,0 +1,1807 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I.MDL RViz view</title>
+<style>
+  :root {
+    --bg:          #1b1d1f;
+    --panel:       #232629;
+    --panel-2:     #2a2d31;
+    --panel-3:     #31353a;
+    --line:        #3a3f45;
+    --line-soft:   #2f3337;
+    --text:        #e8eaec;
+    --text-dim:    #9aa1a8;
+    --text-faint:  #6b7279;
+    --accent:      #4a9eff;
+    --ok:          #3ddc84;
+    --warn:        #ffb020;
+    --bad:         #ff5252;
+    --stage:       #15171a;
+
+    /* RViz's own display colours, so a screenshot of this page and a
+       screenshot of RViz read the same way. */
+    --scan:        #ff3b30;
+    --plan:        #32d74b;
+    --local-plan:  #ffd60a;
+    --tf-x:        #ff453a;
+    --tf-y:        #32d74b;
+    --footprint:   #5ac8fa;
+    --landmark:    #30d158;
+    --pose:        #bf5af2;
+
+    --radius:      10px;
+    --radius-sm:   6px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  #app {
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 274px minmax(0, 1fr) 390px;
+    grid-template-rows: 44px minmax(0, 1fr) 26px;
+    grid-template-areas:
+      "head  head  head"
+      "left  stage right"
+      "foot  foot  foot";
+    gap: 1px;
+    background: var(--line-soft);
+  }
+
+  /* --------------------------------------------------------------- header */
+
+  #head {
+    grid-area: head;
+    background: var(--panel);
+    display: flex; align-items: center; gap: 14px;
+    padding: 0 14px;
+  }
+  #head h1 {
+    margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .2px;
+    white-space: nowrap;
+  }
+  #head h1 span { color: var(--text-faint); font-weight: 400; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--panel-3); color: var(--text-dim);
+    font-size: 11px; white-space: nowrap;
+  }
+  .pill b { color: var(--text); font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+  .pill.live  .dot { background: var(--ok); }
+  .pill.live  { color: var(--ok); }
+  .pill.down  .dot { background: var(--bad); }
+  .pill.down  { color: var(--bad); }
+  .pill.sim   { background: rgba(255,176,32,.16); color: var(--warn); }
+  .pill.sim   .dot { background: var(--warn); }
+
+  #banner {
+    margin-left: auto;
+    font-size: 11px; color: var(--text-faint);
+    font-family: var(--mono);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ---------------------------------------------------------------- panes */
+
+  .pane { background: var(--panel); overflow: hidden; display: flex;
+          flex-direction: column; min-height: 0; }
+  #left  { grid-area: left; }
+  #right { grid-area: right; }
+
+  .pane-title {
+    padding: 8px 12px; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .7px;
+    color: var(--text-faint); border-bottom: 1px solid var(--line-soft);
+    flex: none;
+  }
+  .pane-body { overflow: auto; flex: 1; min-height: 0; }
+
+  /* ------------------------------------------------------- displays tree */
+
+  .group-head {
+    padding: 7px 12px 4px; font-size: 10px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .7px; color: var(--text-faint);
+  }
+
+  .display {
+    display: grid; grid-template-columns: 16px 10px 1fr; gap: 8px;
+    align-items: center;
+    padding: 5px 12px; cursor: pointer;
+  }
+  .display:hover { background: var(--panel-2); }
+  .display input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .display .swatch { width: 10px; height: 10px; border-radius: 2px; }
+  .display .label { min-width: 0; }
+  .display .name  { display: block; }
+  .display .topic {
+    display: block; font-family: var(--mono); font-size: 10px;
+    color: var(--text-faint);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .display.stale .name { color: var(--text-faint); }
+  .display .hz {
+    font-family: var(--mono); font-size: 10px; color: var(--text-faint);
+  }
+
+  .option {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 5px 12px;
+  }
+  .option label { color: var(--text-dim); }
+  .option select, .option input[type=range] {
+    background: var(--panel-3); color: var(--text);
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    font-family: var(--mono); font-size: 11px; padding: 2px 5px;
+    max-width: 120px;
+  }
+
+  /* ---------------------------------------------------------------- stage */
+
+  #stage { grid-area: stage; position: relative; background: var(--stage);
+           overflow: hidden; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%;
+          display: block; cursor: grab; }
+  #view.dragging { cursor: grabbing; }
+
+  .overlay {
+    position: absolute; pointer-events: none;
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    background: rgba(27,29,31,.78); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-sm); padding: 5px 8px;
+    white-space: pre;
+  }
+  #ov-view  { top: 10px; left: 10px; }
+  #ov-legend { bottom: 10px; left: 10px; }
+  #ov-scale { bottom: 10px; right: 10px; display: flex; align-items: center;
+              gap: 7px; }
+  #ov-scale .bar { height: 2px; background: var(--text-dim); display: block; }
+  #ov-empty {
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    text-align: center; color: var(--text-faint); line-height: 1.6;
+    padding: 14px 18px;
+  }
+  #ov-legend span { display: inline-flex; align-items: center; gap: 5px;
+                    margin-right: 12px; }
+  #ov-legend i { width: 14px; height: 2px; display: inline-block; }
+
+  .stage-buttons {
+    position: absolute; top: 10px; right: 10px; display: flex; gap: 6px;
+  }
+  .stage-buttons button, .tab, .mini {
+    background: var(--panel-2); color: var(--text-dim);
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    font: inherit; font-size: 11px; padding: 4px 9px; cursor: pointer;
+  }
+  .stage-buttons button:hover, .tab:hover, .mini:hover {
+    background: var(--panel-3); color: var(--text);
+  }
+  .stage-buttons button.on, .tab.on {
+    background: rgba(74,158,255,.18); border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* ---------------------------------------------------------------- tabs */
+
+  #tabs { display: flex; gap: 4px; padding: 7px 8px;
+          border-bottom: 1px solid var(--line-soft); flex: none;
+          flex-wrap: wrap; }
+
+  .tab-body { display: none; overflow: auto; flex: 1; min-height: 0; }
+  .tab-body.on { display: block; }
+
+  .search {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: none; border-bottom: 1px solid var(--line-soft);
+    font: inherit; font-size: 12px; padding: 8px 12px;
+  }
+  .search:focus { outline: none; background: var(--panel-3); }
+
+  /* ---------------------------------------------------------- param tree */
+
+  .node-block { border-bottom: 1px solid var(--line-soft); }
+  .node-head {
+    display: flex; align-items: center; gap: 7px;
+    padding: 7px 12px; cursor: pointer; user-select: none;
+  }
+  .node-head:hover { background: var(--panel-2); }
+  .node-head .caret { color: var(--text-faint); width: 9px; flex: none; }
+  .node-head .node-name {
+    font-family: var(--mono); font-size: 11px; flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .node-head .count { color: var(--text-faint); font-size: 10px; }
+  .chip {
+    font-size: 9px; text-transform: uppercase; letter-spacing: .5px;
+    padding: 1px 5px; border-radius: 3px; background: var(--panel-3);
+    color: var(--text-faint); flex: none;
+  }
+  .chip.nav2       { background: rgba(74,158,255,.18);  color: var(--accent); }
+  .chip.slam       { background: rgba(191,90,242,.18);  color: var(--pose); }
+  .chip.base       { background: rgba(90,200,250,.18);  color: var(--footprint); }
+  .chip.dispenser  { background: rgba(255,176,32,.18);  color: var(--warn); }
+  .chip.perception { background: rgba(61,220,132,.18);  color: var(--ok); }
+  .chip.error      { background: rgba(255,82,82,.2);    color: var(--bad); }
+
+  .params { display: none; padding: 0 0 6px; }
+  .params.on { display: block; }
+  .param {
+    display: grid; grid-template-columns: 1fr auto; gap: 10px;
+    padding: 3px 12px 3px 28px; font-family: var(--mono); font-size: 11px;
+    align-items: baseline;
+  }
+  .param:hover { background: var(--panel-2); }
+  .param .k { color: var(--text-dim); word-break: break-all; }
+  .param .v { color: var(--text); text-align: right; word-break: break-all; }
+  .param .v.n { color: var(--accent); }
+  .param .v.b { color: var(--warn); }
+  .param .v.s { color: var(--ok); }
+  .param .t   { color: var(--text-faint); font-size: 9px; }
+
+  /* ----------------------------------------------------------- key/value */
+
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px;
+        padding: 4px 12px; font-size: 11px; }
+  .kv .k { color: var(--text-dim); }
+  .kv .v { font-family: var(--mono); text-align: right; }
+
+  .section {
+    padding: 8px 12px 4px; font-size: 10px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .7px; color: var(--text-faint);
+    border-top: 1px solid var(--line-soft); margin-top: 4px;
+  }
+  .section:first-child { border-top: none; margin-top: 0; }
+
+  .meter { height: 5px; border-radius: 3px; background: var(--panel-3);
+           overflow: hidden; margin: 3px 12px 8px; }
+  .meter i { display: block; height: 100%; background: var(--accent);
+             transition: width .2s linear; }
+
+  .big { font-family: var(--mono); font-size: 26px; padding: 2px 12px 0;
+         letter-spacing: -.5px; }
+  .big small { font-size: 12px; color: var(--text-faint); }
+
+  table.grid { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.grid th {
+    text-align: left; font-weight: 600; font-size: 10px;
+    text-transform: uppercase; letter-spacing: .5px; color: var(--text-faint);
+    padding: 6px 12px; border-bottom: 1px solid var(--line-soft);
+    position: sticky; top: 0; background: var(--panel);
+  }
+  table.grid td { padding: 5px 12px; border-bottom: 1px solid var(--line-soft);
+                  font-family: var(--mono); }
+  table.grid td.name { font-family: var(--font); }
+  table.grid tr:hover td { background: var(--panel-2); }
+  table.grid td.num { text-align: right; }
+  .muted { color: var(--text-faint); }
+
+  .tree { font-family: var(--mono); font-size: 11px; padding: 8px 12px;
+          line-height: 1.8; }
+  .tree .frame { color: var(--text); }
+  .tree .meta  { color: var(--text-faint); }
+
+  .empty { padding: 20px 14px; color: var(--text-faint); line-height: 1.6; }
+  .empty code { color: var(--text-dim); font-size: 11px; }
+
+  /* --------------------------------------------------------------- footer */
+
+  #foot {
+    grid-area: foot; background: var(--panel);
+    display: flex; align-items: center; gap: 16px; padding: 0 12px;
+    font-family: var(--mono); font-size: 10px; color: var(--text-faint);
+    overflow: hidden; white-space: nowrap;
+  }
+  #foot b { color: var(--text-dim); font-weight: 400; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="head">
+    <h1>I.MDL <span>· RViz view</span></h1>
+    <span class="pill" id="conn"><i class="dot"></i><span>connecting…</span></span>
+    <span class="pill" id="source" hidden><i class="dot"></i><span></span></span>
+    <span class="pill" id="state"><b id="sm-state">—</b></span>
+    <div id="banner"></div>
+  </div>
+
+  <div class="pane" id="left">
+    <div class="pane-title">Displays</div>
+    <div class="pane-body">
+      <div class="group-head">Global options</div>
+      <div class="option">
+        <label for="fixed-frame">Fixed frame</label>
+        <select id="fixed-frame"></select>
+      </div>
+      <div class="option">
+        <label for="grid-size">Grid cell</label>
+        <select id="grid-size">
+          <option value="0.25">0.25 m</option>
+          <option value="0.5">0.5 m</option>
+          <option value="1" selected>1 m</option>
+        </select>
+      </div>
+      <div id="display-list"></div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div class="overlay" id="ov-view"></div>
+    <div class="overlay" id="ov-legend"></div>
+    <div class="overlay" id="ov-scale"><i class="bar"></i><span></span></div>
+    <div class="overlay" id="ov-empty" hidden></div>
+    <div class="stage-buttons">
+      <button id="btn-follow" class="on" title="Keep the robot centred (f)">Follow</button>
+      <button id="btn-fit" title="Fit the map in the view (0)">Fit</button>
+    </div>
+  </div>
+
+  <div class="pane" id="right">
+    <div id="tabs">
+      <button class="tab on" data-tab="params">Parameters</button>
+      <button class="tab" data-tab="dispenser">Dispenser</button>
+      <button class="tab" data-tab="topics">Topics</button>
+      <button class="tab" data-tab="tf">TF</button>
+      <button class="tab" data-tab="nodes">Nodes</button>
+    </div>
+
+    <div class="tab-body on" data-tab="params">
+      <input class="search" id="param-search"
+             placeholder="Filter 448 parameters by name or value…">
+      <div id="param-tree"></div>
+    </div>
+
+    <div class="tab-body" data-tab="dispenser">
+      <div id="dispenser"></div>
+    </div>
+
+    <div class="tab-body" data-tab="topics">
+      <input class="search" id="topic-search" placeholder="Filter topics…">
+      <div id="topics"></div>
+    </div>
+
+    <div class="tab-body" data-tab="tf">
+      <div id="tf"></div>
+    </div>
+
+    <div class="tab-body" data-tab="nodes">
+      <div id="nodes"></div>
+    </div>
+  </div>
+
+  <div id="foot">
+    <span>ros <b id="f-ros">—</b></span>
+    <span>fixed frame <b id="f-frame">map</b></span>
+    <span>pose <b id="f-pose">—</b></span>
+    <span>zoom <b id="f-zoom">—</b></span>
+    <span>msgs <b id="f-msgs">0</b></span>
+    <span>render <b id="f-fps">—</b></span>
+    <span id="f-note" class="muted"></span>
+  </div>
+</div>
+
+<!-- roslibjs from a CDN. Without it the page still opens and says so; there
+     is nothing it can usefully draw, so it does not pretend otherwise. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/roslibjs/1.3.0/roslib.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+/* ===========================================================================
+ * An RViz-shaped view of this robot's ROS 2 graph, in a browser.
+ *
+ * It renders what RViz renders -- the map, the costmaps, the laser scan, the
+ * TF frames, the plans, the robot's footprint -- and then the three things
+ * RViz has no display for and this robot needs: the Nav2 and slam_toolbox
+ * *parameters*, the dispenser's valve angles, and the mixer's load cell.
+ *
+ * Everything arrives over rosbridge. Nothing is invented here: a topic
+ * nobody publishes leaves its display switched off and its panel empty,
+ * which is the only honest thing a monitor can do.
+ *
+ *   rviz.html?ros=ws://192.168.178.138:9090
+ *
+ * Parameters cannot be read from a browser directly -- ROS 2 has no
+ * parameter server, and rosapi's get_param reads rosapi's own parameters. So
+ * the Parameters panel reads /param_snapshot, a latched JSON topic published
+ * by `ros2 run imdl_fake_robot param_snapshot`, which walks the graph and
+ * asks each node itself. That node works against the real robot; it is not
+ * part of the fake.
+ * ======================================================================== */
+
+const Q = new URLSearchParams(location.search);
+
+const CONFIG = {
+  rosUrl: Q.get('ros') || `ws://${location.hostname || 'localhost'}:9090`,
+  connectTimeoutMs: 5000,
+  // Big grids are expensive to ship and to draw. 2 Hz is faster than a
+  // costmap changes and slow enough not to saturate the websocket.
+  gridThrottleMs: 500,
+};
+
+/* ----------------------------------------------------------- displays --- */
+
+/* One entry per RViz-style display. `topic` is what it reads, `color` is the
+ * swatch and the ink, and `on` is whether it starts enabled -- the costmaps
+ * start off because the map underneath them is the thing people look at. */
+const DISPLAYS = [
+  { id: 'grid',      name: 'Grid',            topic: '—',                       color: '#4a4f55', on: true,  group: 'Scene' },
+  { id: 'map',       name: 'Map',             topic: '/map',                    color: '#cfd4d9', on: true,  group: 'Scene',
+    type: 'nav_msgs/OccupancyGrid' },
+  { id: 'gcostmap',  name: 'Global costmap',  topic: '/global_costmap/costmap', color: '#8d6cff', on: false, group: 'Scene',
+    type: 'nav_msgs/OccupancyGrid' },
+  { id: 'lcostmap',  name: 'Local costmap',   topic: '/local_costmap/costmap',  color: '#ff9f0a', on: false, group: 'Scene',
+    type: 'nav_msgs/OccupancyGrid' },
+  { id: 'scan',      name: 'LaserScan',       topic: '/scan',                   color: '#ff3b30', on: true,  group: 'Sensors',
+    type: 'sensor_msgs/LaserScan' },
+  { id: 'tf',        name: 'TF',              topic: '/tf + /tf_static',        color: '#ff453a', on: true,  group: 'Sensors' },
+  { id: 'footprint', name: 'Robot footprint', topic: 'local_costmap.footprint', color: '#5ac8fa', on: true,  group: 'Sensors' },
+  { id: 'pose',      name: 'Pose estimate',   topic: '/amcl_pose',              color: '#bf5af2', on: true,  group: 'Navigation',
+    type: 'geometry_msgs/PoseWithCovarianceStamped' },
+  { id: 'plan',      name: 'Global plan',     topic: '/plan',                   color: '#32d74b', on: true,  group: 'Navigation',
+    type: 'nav_msgs/Path' },
+  { id: 'localplan', name: 'Local plan',      topic: '/local_plan',             color: '#ffd60a', on: true,  group: 'Navigation',
+    type: 'nav_msgs/Path' },
+  { id: 'landmarks', name: 'Landmarks',       topic: '/landmarks/state',        color: '#30d158', on: true,  group: 'Feed run',
+    type: 'std_msgs/String' },
+  { id: 'silos',     name: 'Silos',           topic: '/silo/status',            color: '#ffb340', on: true,  group: 'Feed run',
+    type: 'std_msgs/String' },
+];
+
+/* ------------------------------------------------------------- state --- */
+
+const S = {
+  connection: 'connecting',         // connecting | live | down
+  connectedAt: null,
+  simulated: null,                  // what said so, or null
+  sourceChecked: false,             // has anything told us which this is?
+  enabled: Object.fromEntries(DISPLAYS.map((d) => [d.id, d.on])),
+  gridCell: 1.0,
+  fixedFrame: 'map',
+
+  view: { cx: 0.4, cy: 0.5, pxPerM: 120, follow: true },
+
+  map: null,                        // {w,h,res,ox,oy,data}
+  gcostmap: null,
+  lcostmap: null,
+  scan: null,                       // {ranges, angle_min, angle_increment, ...}
+  plan: [],
+  localPlan: [],
+  pose: null,                       // {x,y,yaw,sxx,syy}
+  frames: new Map(),                // child -> {parent,x,y,z,yaw,stamp,static}
+  landmarks: [],
+  silos: [],
+  batch: null,
+  provenance: null,
+  smState: '—',
+  footprint: null,                  // [[x,y]...] parsed out of the costmap params
+
+  valves: new Map(),                // name -> angle
+  weight: null,
+  cells: [],
+  raw: [],
+  motors: [null, null],
+  door: null,
+
+  params: null,                     // the /param_snapshot payload
+  rosapiTopics: null,
+  rosapiNodes: null,
+  nodeDetails: new Map(),
+
+  rates: new Map(),                 // topic -> {count, hz, last}
+  messages: 0,
+  fps: 0,
+};
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fmt = (v, d = 2) =>
+  (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(d));
+
+/* ===========================================================================
+ * rosbridge
+ * ======================================================================== */
+
+const ros = {
+  handle: null,
+
+  connect() {
+    if (typeof ROSLIB === 'undefined') {
+      return this.down('roslibjs did not load (no CDN?)');
+    }
+    let settled = false;
+    const giveUp = setTimeout(() => {
+      if (!settled) { settled = true; this.down('no rosbridge answered'); }
+    }, CONFIG.connectTimeoutMs);
+
+    try {
+      this.handle = new ROSLIB.Ros({ url: CONFIG.rosUrl });
+    } catch (e) {
+      clearTimeout(giveUp);
+      return this.down('that is not a websocket URL');
+    }
+
+    this.handle.on('connection', () => {
+      settled = true;
+      clearTimeout(giveUp);
+      S.connection = 'live';
+      S.connectedAt = Date.now();
+      this.subscribe();
+      this.askRosapi();
+      renderChrome();
+    });
+    this.handle.on('error', () => {
+      if (!settled) { settled = true; clearTimeout(giveUp); this.down('rosbridge error'); }
+    });
+    this.handle.on('close', () => {
+      if (S.connection === 'live') this.down('rosbridge closed the socket');
+    });
+  },
+
+  down(why) {
+    S.connection = 'down';
+    S.downReason = why;
+    renderChrome();
+  },
+
+  sub(name, type, cb, throttle) {
+    const topic = new ROSLIB.Topic({
+      ros: this.handle, name, messageType: type,
+      throttle_rate: throttle || 0,
+    });
+    topic.subscribe((msg) => {
+      count(name);
+      try { cb(msg); } catch (e) { /* one malformed message, not a crash */ }
+    });
+    return topic;
+  },
+
+  subscribe() {
+    const G = CONFIG.gridThrottleMs;
+
+    this.sub('/map', 'nav_msgs/OccupancyGrid', (m) => {
+      S.map = grid(m);
+      if (!S.map.fitted) { fitView(); S.map.fitted = true; }
+    }, G);
+    this.sub('/global_costmap/costmap', 'nav_msgs/OccupancyGrid',
+             (m) => { S.gcostmap = grid(m); }, G);
+    this.sub('/local_costmap/costmap', 'nav_msgs/OccupancyGrid',
+             (m) => { S.lcostmap = grid(m); }, G);
+
+    this.sub('/scan', 'sensor_msgs/LaserScan', (m) => { S.scan = m; });
+
+    this.sub('/plan', 'nav_msgs/Path', (m) => { S.plan = poses(m); });
+    this.sub('/local_plan', 'nav_msgs/Path', (m) => { S.localPlan = poses(m); });
+
+    this.sub('/amcl_pose', 'geometry_msgs/PoseWithCovarianceStamped', (m) => {
+      const p = m.pose.pose;
+      const c = m.pose.covariance || [];
+      S.pose = {
+        x: p.position.x, y: p.position.y, yaw: yawOf(p.orientation),
+        sxx: c[0] || 0, syy: c[7] || 0, syaw: c[35] || 0,
+      };
+      if (S.view.follow) { S.view.cx = S.pose.x; S.view.cy = S.pose.y; }
+    });
+
+    const onTf = (isStatic) => (m) => {
+      for (const t of m.transforms || []) {
+        S.frames.set(t.child_frame_id, {
+          parent: t.header.frame_id,
+          x: t.transform.translation.x,
+          y: t.transform.translation.y,
+          z: t.transform.translation.z,
+          yaw: yawOf(t.transform.rotation),
+          at: Date.now(), static: isStatic,
+        });
+      }
+    };
+    this.sub('/tf', 'tf2_msgs/TFMessage', onTf(false), 200);
+    this.sub('/tf_static', 'tf2_msgs/TFMessage', onTf(true));
+
+    this.sub('/silo/status', 'std_msgs/String', (m) => applySiloStatus(m.data));
+    this.sub('/state_machine/state', 'std_msgs/String',
+             (m) => { S.smState = m.data; });
+    this.sub('/landmarks/state', 'std_msgs/String',
+             (m) => applyLandmarks(m.data));
+
+    this.sub('/loadcell/weight', 'std_msgs/Float32',
+             (m) => { S.weight = m.data; });
+    this.sub('/loadcell/cells', 'std_msgs/Float32MultiArray',
+             (m) => { S.cells = m.data || []; });
+    this.sub('/loadcell/raw', 'std_msgs/Int32MultiArray',
+             (m) => { S.raw = m.data || []; });
+    this.sub('/mixer/motor_0', 'std_msgs/Float32',
+             (m) => { S.motors[0] = m.data; });
+    this.sub('/mixer/motor_1', 'std_msgs/Float32',
+             (m) => { S.motors[1] = m.data; });
+    this.sub('/door/position', 'std_msgs/Float32',
+             (m) => { S.door = m.data; });
+
+    // The valve controller's topic names come from its own `topics`
+    // parameter, so three is a default and not an assumption: once
+    // /param_snapshot arrives, subscribeValves() adds any others.
+    for (const name of ['valve1', 'valve2', 'valve3']) this.subscribeValve(name);
+
+    this.sub('/param_snapshot', 'std_msgs/String', (m) => {
+      S.params = JSON.parse(m.data);
+      applyParams();
+    });
+  },
+
+  subscribeValve(name) {
+    if (S.valves.has(name)) return;
+    S.valves.set(name, null);
+    this.sub(`/${name}/angle`, 'std_msgs/Float32',
+             (m) => { S.valves.set(name, m.data); });
+  },
+
+  // roslibjs's getTopics/getNodes call rosapi, which is a separate node from
+  // rosbridge. Without it these panels stay empty and say why.
+  askRosapi() {
+    this.handle.getTopics((result) => {
+      S.rosapiTopics = result;
+      renderTopics();
+    }, () => { S.rosapiTopics = 'error'; renderTopics(); });
+
+    this.handle.getNodes((nodes) => {
+      S.rosapiNodes = nodes;
+      renderNodes();
+    }, () => { S.rosapiNodes = 'error'; renderNodes(); });
+  },
+
+  nodeDetails(node) {
+    if (S.nodeDetails.has(node)) return;
+    S.nodeDetails.set(node, 'loading');
+    this.handle.getNodeDetails(node, (subscribing, publishing, services) => {
+      S.nodeDetails.set(node, { subscribing, publishing, services });
+      renderNodes();
+    }, () => { S.nodeDetails.set(node, 'error'); renderNodes(); });
+  },
+};
+
+function count(topic) {
+  S.messages += 1;
+  const now = performance.now();
+  let rate = S.rates.get(topic);
+  if (!rate) { rate = { count: 0, hz: 0, since: now, last: now }; S.rates.set(topic, rate); }
+  rate.count += 1;
+  rate.last = now;
+  if (now - rate.since > 1000) {
+    rate.hz = (rate.count * 1000) / (now - rate.since);
+    rate.count = 0;
+    rate.since = now;
+  }
+}
+
+function hzOf(topic) {
+  const rate = S.rates.get(topic);
+  if (!rate) return null;
+  // A topic that stopped should read as stopped rather than keeping its last
+  // rate forever, so anything quiet for two seconds reports zero.
+  if (performance.now() - rate.last > 2000) return 0;
+  return rate.hz;
+}
+
+function grid(m) {
+  return {
+    w: m.info.width, h: m.info.height, res: m.info.resolution,
+    ox: m.info.origin.position.x, oy: m.info.origin.position.y,
+    data: m.data, at: Date.now(), frame: m.header.frame_id,
+  };
+}
+
+function poses(m) {
+  return (m.poses || []).map((p) => [p.pose.position.x, p.pose.position.y]);
+}
+
+function yawOf(q) {
+  if (!q) return 0;
+  return Math.atan2(2 * (q.w * q.z + q.x * q.y),
+                    1 - 2 * (q.y * q.y + q.z * q.z));
+}
+
+/* ----------------------------------------------- payloads with a schema --- */
+
+function applySiloStatus(text) {
+  const d = JSON.parse(text);
+  S.silos = (d.silos || []).map((s) => ({
+    id: s.id,
+    name: s.name || s.id,
+    feed: s.feed || 'silage',
+    x: s.x, y: s.y,
+    fillPct: s.fill_pct,
+    gatePct: s.gate_open_pct || 0,
+    flow: s.flow_kgps || 0,
+    dispensed: s.dispensed_kg || 0,
+    target: s.target_kg || 0,
+    state: s.state || 'idle',
+    outlet: s.outlet || null,
+  }));
+  S.batch = d.batch || null;
+  S.active = d.active || null;
+  S.provenance = d.provenance || null;
+  // The source field is the only reason a monitor can tell a rehearsal from
+  // a run. If it names a fake, the banner says so and keeps saying so.
+  const source = S.provenance && S.provenance.source;
+  if (source && /fake|simulat/i.test(source)) S.simulated = source;
+  if (source) S.sourceChecked = true;
+  renderDispenser();
+}
+
+function applyLandmarks(text) {
+  const d = JSON.parse(text);
+  S.landmarks = Object.entries(d.landmarks || {}).map(([name, e]) => ({
+    name,
+    // The wire format nests the coordinates under `position`; reading e.x
+    // off this gives undefined and draws nothing at the origin.
+    x: e.position ? e.position.x : e.x,
+    y: e.position ? e.position.y : e.y,
+    sigma: e.sigma_major_m,
+    sigmaMinor: e.sigma_minor_m,
+    axisDeg: e.major_axis_deg,
+    converged: e.converged,
+    views: e.views,
+  })).filter((l) => Number.isFinite(l.x) && Number.isFinite(l.y));
+}
+
+function applyParams() {
+  const nodes = (S.params && S.params.nodes) || {};
+
+  // The footprint RViz draws comes from the costmap's own parameter rather
+  // than from a hard-coded robot outline, so changing nav2_params.yaml
+  // changes what this page draws.
+  for (const key of ['/local_costmap/local_costmap',
+                     '/global_costmap/global_costmap']) {
+    const p = (nodes[key] || {}).parameters || {};
+    const parsed = parseFootprint(p.footprint);
+    if (parsed) { S.footprint = parsed; break; }
+    if (Number.isFinite(p.robot_radius)) {
+      S.footprint = circleFootprint(p.robot_radius);
+      break;
+    }
+  }
+
+  const valves = ((nodes['/valve_controller'] || {}).parameters || {}).topics;
+  if (Array.isArray(valves)) valves.forEach((n) => ros.subscribeValve(n));
+
+  // A node called /imdl_fake_robot in the graph is the plainest possible
+  // statement that this is not a robot. Its absence is the other half of
+  // the answer, which is why the snapshot arriving at all counts as a check.
+  const note = ((nodes['/imdl_fake_robot'] || {}).parameters || {}).note;
+  if (note) S.simulated = note;
+  S.sourceChecked = true;
+
+  renderParams();
+  renderDispenser();
+}
+
+function parseFootprint(text) {
+  if (typeof text !== 'string' || !text.includes('[')) return null;
+  try {
+    const points = JSON.parse(text);
+    if (!Array.isArray(points) || points.length < 3) return null;
+    return points.map(([x, y]) => [Number(x), Number(y)]);
+  } catch (e) {
+    return null;
+  }
+}
+
+function circleFootprint(radius) {
+  return Array.from({ length: 16 }, (_, i) => {
+    const a = (2 * Math.PI * i) / 16;
+    return [Math.cos(a) * radius, Math.sin(a) * radius];
+  });
+}
+
+/* ===========================================================================
+ * The view
+ * ======================================================================== */
+
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+let dpr = 1;
+
+function fitCanvas() {
+  dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width * dpr));
+  const h = Math.max(1, Math.round(r.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+function fitView() {
+  if (!S.map) return;
+  const r = canvas.getBoundingClientRect();
+  const mw = S.map.w * S.map.res;
+  const mh = S.map.h * S.map.res;
+  S.view.cx = S.map.ox + mw / 2;
+  S.view.cy = S.map.oy + mh / 2;
+  S.view.pxPerM = Math.min(r.width / (mw * 1.08), r.height / (mh * 1.08));
+  S.view.follow = false;
+  $('btn-follow').classList.remove('on');
+}
+
+/* Screen transform. The canvas is in device pixels and the world is in
+ * metres with y up, so every draw goes through these two. */
+function project() {
+  const W = canvas.width;
+  const H = canvas.height;
+  const k = S.view.pxPerM * dpr;
+  return {
+    k,
+    sx: (x) => W / 2 + (x - S.view.cx) * k,
+    sy: (y) => H / 2 - (y - S.view.cy) * k,
+    ix: (px) => S.view.cx + (px - W / 2) / k,
+    iy: (py) => S.view.cy - (py - H / 2) / k,
+    W, H,
+  };
+}
+
+function render() {
+  fitCanvas();
+  const p = project();
+  ctx.clearRect(0, 0, p.W, p.H);
+
+  if (S.enabled.grid) drawGrid(p);
+  if (S.enabled.map && S.map) drawOccupancy(p, S.map, 'map');
+  if (S.enabled.gcostmap && S.gcostmap) drawOccupancy(p, S.gcostmap, 'cost');
+  if (S.enabled.lcostmap && S.lcostmap) drawOccupancy(p, S.lcostmap, 'cost');
+  if (S.enabled.silos) drawSilos(p);
+  if (S.enabled.plan) drawPath(p, S.plan, '#32d74b', 2.5);
+  if (S.enabled.localplan) drawPath(p, S.localPlan, '#ffd60a', 2);
+  if (S.enabled.scan && S.scan) drawScan(p);
+  if (S.enabled.landmarks) drawLandmarks(p);
+  if (S.enabled.pose && S.pose) drawPoseCovariance(p);
+  if (S.enabled.tf) drawFrames(p);
+  if (S.enabled.footprint) drawFootprint(p);
+
+  renderOverlays(p);
+}
+
+function drawGrid(p) {
+  const cell = S.gridCell;
+  const x0 = Math.floor(p.ix(0) / cell) * cell;
+  const x1 = p.ix(p.W);
+  const y0 = Math.floor(p.iy(p.H) / cell) * cell;
+  const y1 = p.iy(0);
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#2b3036';
+  ctx.beginPath();
+  for (let x = x0; x <= x1; x += cell) {
+    ctx.moveTo(Math.round(p.sx(x)) + 0.5, 0);
+    ctx.lineTo(Math.round(p.sx(x)) + 0.5, p.H);
+  }
+  for (let y = y0; y <= y1; y += cell) {
+    ctx.moveTo(0, Math.round(p.sy(y)) + 0.5);
+    ctx.lineTo(p.W, Math.round(p.sy(y)) + 0.5);
+  }
+  ctx.stroke();
+
+  // The fixed frame's own axes, in RViz's colours.
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.strokeStyle = 'rgba(255,69,58,.55)';
+  ctx.beginPath();
+  ctx.moveTo(0, p.sy(0)); ctx.lineTo(p.W, p.sy(0));
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(50,215,75,.55)';
+  ctx.beginPath();
+  ctx.moveTo(p.sx(0), 0); ctx.lineTo(p.sx(0), p.H);
+  ctx.stroke();
+}
+
+/* An OccupancyGrid, through an offscreen ImageData so a 124x104 grid costs
+ * one putImageData rather than 12896 fillRects. */
+const bitmaps = new WeakMap();
+
+function occupancyBitmap(g, scheme) {
+  const cached = bitmaps.get(g);
+  if (cached && cached.scheme === scheme) return cached.canvas;
+
+  const off = document.createElement('canvas');
+  off.width = g.w;
+  off.height = g.h;
+  const octx = off.getContext('2d');
+  const image = octx.createImageData(g.w, g.h);
+
+  for (let row = 0; row < g.h; row += 1) {
+    for (let col = 0; col < g.w; col += 1) {
+      const value = g.data[row * g.w + col];
+      // An OccupancyGrid's first row is the one at the origin, so it is the
+      // bottom row on screen: the image is written upside down.
+      const index = (((g.h - 1 - row) * g.w) + col) * 4;
+      const [r, gg, b, a] = scheme === 'cost'
+        ? costColor(value) : mapColor(value);
+      image.data[index] = r;
+      image.data[index + 1] = gg;
+      image.data[index + 2] = b;
+      image.data[index + 3] = a;
+    }
+  }
+  octx.putImageData(image, 0, 0);
+  bitmaps.set(g, { scheme, canvas: off });
+  return off;
+}
+
+/* RViz's "map" colour scheme: free is pale, occupied is black, unknown is
+ * the mid grey that says "nobody has looked here". */
+function mapColor(v) {
+  if (v < 0) return [72, 78, 85, 90];
+  if (v === 0) return [208, 214, 220, 215];
+  if (v >= 100) return [12, 14, 16, 255];
+  const shade = Math.round(208 - (v / 100) * 196);
+  return [shade, shade + 4, shade + 8, 225];
+}
+
+/* RViz's "costmap" scheme, near enough: nothing where there is no cost,
+ * then blue through yellow to red, and magenta for lethal. */
+function costColor(v) {
+  if (v <= 0) return [0, 0, 0, 0];
+  if (v >= 100) return [255, 0, 170, 180];
+  const t = v / 99;
+  const r = Math.round(255 * Math.min(1, t * 1.9));
+  const g = Math.round(255 * Math.min(1, 2 - t * 2.1));
+  const b = Math.round(255 * Math.max(0, 1 - t * 2.6));
+  return [r, g, b, 120];
+}
+
+function drawOccupancy(p, g, scheme) {
+  const bitmap = occupancyBitmap(g, scheme);
+  const x = p.sx(g.ox);
+  const y = p.sy(g.oy + g.h * g.res);
+  const w = g.w * g.res * p.k;
+  const h = g.h * g.res * p.k;
+  // Nearest-neighbour: a 5 cm cell smoothed into its neighbours stops being
+  // a reading of that cell, and the inflation edge is the thing you look at.
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bitmap, x, y, w, h);
+  ctx.imageSmoothingEnabled = true;
+}
+
+function drawScan(p) {
+  const scan = S.scan;
+  // The scan is in the lidar's frame. TF says where that is; with no TF for
+  // it, the robot pose is the best guess and is wrong by the mount only.
+  const origin = frameInFixed(scan.header.frame_id)
+    || (S.pose ? { x: S.pose.x, y: S.pose.y, yaw: S.pose.yaw } : null);
+  if (!origin) return;
+
+  const size = Math.max(1.5, 2 * dpr);
+  ctx.fillStyle = '#ff3b30';
+  for (let i = 0; i < scan.ranges.length; i += 1) {
+    const r = scan.ranges[i];
+    if (r == null || !Number.isFinite(r)) continue;
+    if (r < scan.range_min || r > scan.range_max) continue;
+    const a = scan.angle_min + i * scan.angle_increment + origin.yaw;
+    ctx.fillRect(p.sx(origin.x + Math.cos(a) * r) - size / 2,
+                 p.sy(origin.y + Math.sin(a) * r) - size / 2, size, size);
+  }
+}
+
+function drawPath(p, points, color, width) {
+  if (points.length < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * dpr;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  points.forEach(([x, y], i) => {
+    const px = p.sx(x);
+    const py = p.sy(y);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+}
+
+function drawFrames(p) {
+  const length = 0.22;
+  ctx.lineWidth = 2 * dpr;
+  ctx.font = `${10 * dpr}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+  for (const [name] of S.frames) {
+    const pose = frameInFixed(name);
+    if (!pose) continue;
+    const ox = p.sx(pose.x);
+    const oy = p.sy(pose.y);
+    ctx.strokeStyle = '#ff453a';
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(p.sx(pose.x + Math.cos(pose.yaw) * length),
+               p.sy(pose.y + Math.sin(pose.yaw) * length));
+    ctx.stroke();
+    ctx.strokeStyle = '#32d74b';
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(p.sx(pose.x - Math.sin(pose.yaw) * length),
+               p.sy(pose.y + Math.cos(pose.yaw) * length));
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(232,234,236,.6)';
+    ctx.fillText(name, ox + 4 * dpr, oy - 4 * dpr);
+  }
+}
+
+function drawFootprint(p) {
+  const pose = frameInFixed('base_link')
+    || (S.pose ? { x: S.pose.x, y: S.pose.y, yaw: S.pose.yaw } : null);
+  if (!pose) return;
+  const outline = S.footprint || circleFootprint(0.17);
+
+  ctx.save();
+  ctx.translate(p.sx(pose.x), p.sy(pose.y));
+  ctx.rotate(-pose.yaw);
+  ctx.beginPath();
+  outline.forEach(([x, y], i) => {
+    const px = x * p.k;
+    const py = -y * p.k;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(90,200,250,.18)';
+  ctx.fill();
+  ctx.strokeStyle = '#5ac8fa';
+  ctx.lineWidth = 1.8 * dpr;
+  ctx.stroke();
+  // Which way is forward, which a symmetrical footprint does not tell you.
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0.26 * p.k, 0);
+  ctx.strokeStyle = 'rgba(90,200,250,.75)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPoseCovariance(p) {
+  const { x, y, sxx, syy } = S.pose;
+  // Two sigma, which is the 95% RViz draws.
+  const rx = 2 * Math.sqrt(Math.max(sxx, 1e-6)) * p.k;
+  const ry = 2 * Math.sqrt(Math.max(syy, 1e-6)) * p.k;
+  ctx.beginPath();
+  ctx.ellipse(p.sx(x), p.sy(y), Math.max(rx, 2), Math.max(ry, 2), 0, 0,
+              2 * Math.PI);
+  ctx.fillStyle = 'rgba(191,90,242,.18)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(191,90,242,.7)';
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.stroke();
+}
+
+const FEED_COLORS = {
+  silage: '#7ad17a', maize: '#b8d96a', concentrate: '#ffb340',
+  mineral: '#9d8cff', straw: '#e8d07a', water: '#55c7f2',
+};
+
+function drawSilos(p) {
+  const half = 0.22;
+  ctx.font = `${10 * dpr}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+  for (const silo of S.silos) {
+    if (!Number.isFinite(silo.x) || !Number.isFinite(silo.y)) continue;
+    const color = FEED_COLORS[silo.feed] || FEED_COLORS.silage;
+    const x = p.sx(silo.x - half);
+    const y = p.sy(silo.y + half);
+    const size = 2 * half * p.k;
+
+    ctx.fillStyle = 'rgba(20,22,24,.85)';
+    ctx.fillRect(x, y, size, size);
+    // The fill is drawn from the bottom, so the box reads as a hopper.
+    const fill = clamp((silo.fillPct || 0) / 100, 0, 1);
+    ctx.fillStyle = color + '55';
+    ctx.fillRect(x, y + size * (1 - fill), size, size * fill);
+    ctx.strokeStyle = silo.id === S.active ? '#ffffff' : color;
+    ctx.lineWidth = (silo.id === S.active ? 2.2 : 1.2) * dpr;
+    ctx.strokeRect(x, y, size, size);
+
+    if (silo.gatePct > 0.5) {
+      // Feed falling out of an open gate, as wide as the gate is open.
+      const mouth = (size * 0.7 * silo.gatePct) / 100;
+      ctx.fillStyle = color;
+      ctx.fillRect(p.sx(silo.x) - mouth / 2, y + size, mouth, 0.2 * p.k);
+    }
+
+    ctx.fillStyle = 'rgba(232,234,236,.8)';
+    ctx.fillText(silo.id, x, y - 4 * dpr);
+  }
+}
+
+function drawLandmarks(p) {
+  ctx.font = `${10 * dpr}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+  for (const landmark of S.landmarks) {
+    const x = p.sx(landmark.x);
+    const y = p.sy(landmark.y);
+    const sigma = Math.max(2, (landmark.sigma || 0.1) * p.k);
+    ctx.beginPath();
+    ctx.ellipse(x, y, sigma, Math.max(2, (landmark.sigmaMinor || 0.1) * p.k),
+                -((landmark.axisDeg || 0) * Math.PI) / 180, 0, 2 * Math.PI);
+    ctx.fillStyle = 'rgba(48,209,88,.14)';
+    ctx.fill();
+    ctx.strokeStyle = landmark.converged ? '#30d158' : 'rgba(48,209,88,.5)';
+    ctx.lineWidth = 1.2 * dpr;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 3 * dpr, 0, 2 * Math.PI);
+    ctx.fillStyle = '#30d158';
+    ctx.fill();
+    ctx.fillStyle = 'rgba(232,234,236,.75)';
+    ctx.fillText(landmark.name, x + 6 * dpr, y - 6 * dpr);
+  }
+}
+
+/* Resolve a frame into the fixed frame by walking up its parents. Not a TF
+ * library: no interpolation, no time travel, and a cycle gives up rather
+ * than hanging. It is enough for a tree this shallow. */
+function frameInFixed(name) {
+  if (!name) return null;
+  const target = String(name).replace(/^\//, '');
+  if (target === S.fixedFrame) return { x: 0, y: 0, yaw: 0 };
+
+  let x = 0;
+  let y = 0;
+  let yaw = 0;
+  let current = target;
+  for (let depth = 0; depth < 16; depth += 1) {
+    const link = S.frames.get(current);
+    if (!link) return null;
+    const c = Math.cos(link.yaw);
+    const s = Math.sin(link.yaw);
+    const nx = link.x + c * x - s * y;
+    const ny = link.y + s * x + c * y;
+    x = nx;
+    y = ny;
+    yaw += link.yaw;
+    current = String(link.parent).replace(/^\//, '');
+    if (current === S.fixedFrame) return { x, y, yaw };
+  }
+  return null;
+}
+
+/* ===========================================================================
+ * Chrome: header, overlays, footer
+ * ======================================================================== */
+
+function renderChrome() {
+  const conn = $('conn');
+  const label = conn.querySelector('span');
+  conn.className = 'pill ' + (S.connection === 'live' ? 'live'
+    : S.connection === 'down' ? 'down' : '');
+  label.textContent = S.connection === 'live' ? 'rosbridge'
+    : S.connection === 'down' ? (S.downReason || 'no rosbridge')
+    : 'connecting…';
+  $('f-ros').textContent = CONFIG.rosUrl;
+
+  const source = $('source');
+  if (S.simulated) {
+    source.hidden = false;
+    source.className = 'pill sim';
+    source.querySelector('span').textContent = 'Simulated data';
+    $('banner').textContent = S.simulated;
+  } else if (S.connection === 'live' && S.sourceChecked) {
+    source.hidden = false;
+    source.className = 'pill live';
+    source.querySelector('span').textContent = 'Live robot';
+    $('banner').textContent = '';
+  } else if (S.connection === 'live') {
+    // Connected, and nothing has yet said whether this is a robot or a
+    // rehearsal. Saying "live" here would be a guess, and it is the one
+    // guess this page must not make.
+    source.hidden = false;
+    source.className = 'pill';
+    source.querySelector('span').textContent = 'Source unconfirmed';
+    $('banner').textContent =
+      'waiting for /silo/status or /param_snapshot to say what this is';
+  } else {
+    source.hidden = true;
+  }
+
+  $('sm-state').textContent = S.smState;
+  renderDisplays();
+}
+
+function renderOverlays(p) {
+  $('f-frame').textContent = S.fixedFrame;
+  $('f-pose').textContent = S.pose
+    ? `${fmt(S.pose.x)} ${fmt(S.pose.y)} ${fmt(S.pose.yaw, 2)} rad` : '—';
+  $('f-zoom').textContent = `${Math.round(S.view.pxPerM)} px/m`;
+  $('f-msgs').textContent = S.messages;
+  $('f-fps').textContent = `${Math.round(S.fps)} fps`;
+
+  $('ov-view').textContent =
+    `fixed frame  ${S.fixedFrame}\n` +
+    `centre       ${fmt(S.view.cx)}, ${fmt(S.view.cy)} m\n` +
+    `grid         ${S.gridCell} m` +
+    (S.map ? `\nmap          ${S.map.w}x${S.map.h} @ ${S.map.res} m` : '');
+
+  // A scale bar whose length is a round number of metres.
+  const target = 110;
+  const metres = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20]
+    .reduce((best, m) => (Math.abs(m * S.view.pxPerM - target)
+      < Math.abs(best * S.view.pxPerM - target) ? m : best), 1);
+  const scale = $('ov-scale');
+  scale.querySelector('.bar').style.width = `${metres * S.view.pxPerM}px`;
+  scale.querySelector('span').textContent = `${metres} m`;
+
+  const legend = DISPLAYS.filter((d) => S.enabled[d.id] && d.id !== 'grid')
+    .map((d) => `<span><i style="background:${d.color}"></i>${d.name}</span>`)
+    .join('');
+  $('ov-legend').innerHTML = legend || '<span>every display is off</span>';
+
+  const empty = $('ov-empty');
+  if (S.connection === 'down') {
+    empty.hidden = false;
+    empty.innerHTML =
+      `No rosbridge at <b>${CONFIG.rosUrl}</b><br>` +
+      '<span style="color:var(--text-dim)">' +
+      'ros2 launch imdl_fake_robot fake_stack.launch.py rosbridge:=true<br>' +
+      'or: python3 dashboard/fake_rosbridge.py</span>';
+  } else if (!S.map && S.connection === 'live') {
+    empty.hidden = false;
+    empty.innerHTML = 'Connected, but nothing is publishing <b>/map</b>.<br>'
+      + '<span style="color:var(--text-dim)">Start SLAM or map_server.</span>';
+  } else {
+    empty.hidden = true;
+  }
+}
+
+/* ------------------------------------------------------------- displays --- */
+
+function renderDisplays() {
+  const host = $('display-list');
+  const wanted = DISPLAYS.map((d) => `${d.id}${S.enabled[d.id]}`).join();
+  if (host.dataset.key === wanted && host.children.length) {
+    // Only the rates change on most frames; rebuilding the tree would lose
+    // the checkbox focus a keyboard user is on.
+    for (const d of DISPLAYS) {
+      const row = host.querySelector(`[data-display="${d.id}"] .hz`);
+      if (row) row.textContent = rateLabel(d);
+    }
+    return;
+  }
+  host.dataset.key = wanted;
+
+  let html = '';
+  let group = null;
+  for (const d of DISPLAYS) {
+    if (d.group !== group) {
+      group = d.group;
+      html += `<div class="group-head">${group}</div>`;
+    }
+    html += `
+      <label class="display" data-display="${d.id}">
+        <input type="checkbox" ${S.enabled[d.id] ? 'checked' : ''}>
+        <span class="swatch" style="background:${d.color}"></span>
+        <span class="label">
+          <span class="name">${d.name}</span>
+          <span class="topic">${d.topic} <span class="hz">${rateLabel(d)}</span></span>
+        </span>
+      </label>`;
+  }
+  host.innerHTML = html;
+  host.querySelectorAll('.display input').forEach((input) => {
+    input.addEventListener('change', () => {
+      const id = input.closest('.display').dataset.display;
+      S.enabled[id] = input.checked;
+      renderChrome();
+    });
+  });
+}
+
+function rateLabel(d) {
+  if (!d.type) return '';
+  const hz = hzOf(d.topic);
+  if (hz == null) return '· no data';
+  return `· ${hz.toFixed(hz < 10 ? 1 : 0)} Hz`;
+}
+
+/* ===========================================================================
+ * Parameters
+ * ======================================================================== */
+
+let paramFilter = '';
+const collapsed = new Set();
+
+function renderParams() {
+  const host = $('param-tree');
+  if (!S.params) {
+    host.innerHTML = `<div class="empty">
+      Nothing on <code>/param_snapshot</code> yet.<br><br>
+      ROS 2 has no parameter server, so a browser cannot read parameters off
+      the graph. One node has to walk it and ask:<br><br>
+      <code>ros2 run imdl_fake_robot param_snapshot</code><br><br>
+      It works against the real robot too.
+    </div>`;
+    return;
+  }
+
+  const nodes = S.params.nodes || {};
+  const groups = S.params.groups || {};
+  const needle = paramFilter.trim().toLowerCase();
+  let total = 0;
+  let shown = 0;
+  let html = '';
+
+  const order = ['nav2', 'slam', 'base', 'dispenser', 'perception', 'other',
+                 'tooling'];
+  const groupNames = Object.keys(groups)
+    .sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+
+  for (const group of groupNames) {
+    let groupHtml = '';
+    for (const node of groups[group]) {
+      const entry = nodes[node] || {};
+      const params = entry.parameters || {};
+      const types = entry.types || {};
+      const keys = Object.keys(params).sort();
+      total += keys.length;
+
+      const matching = needle
+        ? keys.filter((k) => k.toLowerCase().includes(needle)
+            || String(params[k]).toLowerCase().includes(needle))
+        : keys;
+      if (needle && !matching.length && !node.toLowerCase().includes(needle)) {
+        continue;
+      }
+      shown += matching.length;
+      const show = needle ? matching : keys;
+      // A search result is open; outside a search the panel remembers.
+      const open = needle ? true : !collapsed.has(node);
+
+      groupHtml += `<div class="node-block">
+        <div class="node-head" data-node="${node}">
+          <span class="caret">${open ? '▾' : '▸'}</span>
+          <span class="node-name">${node}</span>
+          ${entry.error ? '<span class="chip error">no answer</span>' : ''}
+          <span class="count">${show.length}${needle && show.length !== keys.length ? `/${keys.length}` : ''}</span>
+        </div>
+        <div class="params ${open ? 'on' : ''}">
+          ${show.map((k) => paramRow(k, params[k], types[k])).join('')}
+          ${entry.error ? `<div class="param"><span class="k">error</span><span class="v b">${entry.error}</span></div>` : ''}
+        </div>
+      </div>`;
+    }
+    if (!groupHtml) continue;
+    html += `<div class="group-head">${group}</div>${groupHtml}`;
+  }
+
+  host.innerHTML = html || '<div class="empty">Nothing matches that.</div>';
+  $('param-search').placeholder =
+    `Filter ${total} parameters by name or value…`;
+  if (needle) {
+    $('param-search').title = `${shown} of ${total} shown`;
+  }
+
+  host.querySelectorAll('.node-head').forEach((head) => {
+    head.addEventListener('click', () => {
+      const node = head.dataset.node;
+      if (collapsed.has(node)) collapsed.delete(node); else collapsed.add(node);
+      renderParams();
+    });
+  });
+}
+
+function paramRow(key, value, type) {
+  let cls = '';
+  let text;
+  if (typeof value === 'boolean') { cls = 'b'; text = String(value); }
+  else if (typeof value === 'number') { cls = 'n'; text = String(value); }
+  else if (Array.isArray(value)) { cls = 'n'; text = `[${value.join(', ')}]`; }
+  else if (value === null) { cls = ''; text = 'null'; }
+  else { cls = 's'; text = String(value); }
+  if (text.length > 90) text = text.slice(0, 88) + '…';
+  return `<div class="param" title="${escapeAttr(key)} (${type || '?'})">
+    <span class="k">${escapeHtml(key)}</span>
+    <span class="v ${cls}">${escapeHtml(text)} <span class="t">${type || ''}</span></span>
+  </div>`;
+}
+
+/* ===========================================================================
+ * Dispenser: the valves, the scale and the mixer
+ * ======================================================================== */
+
+function renderDispenser() {
+  const host = $('dispenser');
+  const valveRows = [...S.valves.entries()].sort()
+    .map(([name, angle]) => {
+      const silo = S.silos.find((s) => s.outlet === 'valve'
+        && siloValve(s.id) === name);
+      const pct = silo ? silo.gatePct : null;
+      return `<tr>
+        <td class="name">${name}${silo ? `<span class="muted"> → ${silo.id}</span>` : ''}</td>
+        <td class="num">${angle == null ? '<span class="muted">—</span>' : fmt(angle, 1) + '°'}</td>
+        <td class="num">${pct == null ? '<span class="muted">—</span>' : fmt(pct, 0) + '%'}</td>
+      </tr>`;
+    }).join('');
+
+  const cellRows = S.cells.map((kg, i) => `<tr>
+      <td class="name">cell ${i}</td>
+      <td class="num">${fmt(kg, 3)} kg</td>
+      <td class="num muted">${S.raw[i] == null ? '—' : S.raw[i]}</td>
+    </tr>`).join('');
+
+  const siloRows = S.silos.map((s) => `<tr>
+      <td class="name">${s.id} <span class="muted">${s.feed}</span></td>
+      <td class="num">${fmt(s.dispensed, 2)} / ${fmt(s.target, 2)} kg</td>
+      <td class="num">${fmt(s.fillPct, 0)}%</td>
+      <td class="num ${s.gatePct > 0 ? '' : 'muted'}">${fmt(s.gatePct, 0)}%</td>
+    </tr>`).join('');
+
+  const target = S.batch && S.batch.target_kg;
+  host.innerHTML = `
+    <div class="section">Mixer load cell <span class="muted">/loadcell/weight</span></div>
+    <div class="big">${S.weight == null ? '—' : fmt(S.weight, 2)}<small> kg${
+      target ? ` of ${fmt(target, 1)}` : ''}</small></div>
+    <div class="meter"><i style="width:${
+      target ? clamp((100 * (S.weight || 0)) / target, 0, 100) : 0}%"></i></div>
+    ${cellRows ? `<table class="grid">
+      <tr><th>load cell</th><th style="text-align:right">filtered</th>
+          <th style="text-align:right">raw counts</th></tr>
+      ${cellRows}</table>`
+      : '<div class="kv"><span class="k">cells</span><span class="v muted">no /loadcell/cells</span></div>'}
+
+    <div class="section">Mixer motors <span class="muted">/mixer/motor_N</span></div>
+    ${S.motors.map((duty, i) => `
+      <div class="kv"><span class="k">motor ${i}</span>
+        <span class="v">${duty == null ? '—' : fmt(duty, 2)}</span></div>
+      <div class="meter"><i style="width:${
+        Math.abs(duty || 0) * 100}%;background:${
+        (duty || 0) < 0 ? 'var(--warn)' : 'var(--ok)'}"></i></div>`).join('')}
+
+    <div class="section">Valves <span class="muted">/valveN/angle</span></div>
+    <table class="grid">
+      <tr><th>servo</th><th style="text-align:right">commanded angle</th>
+          <th style="text-align:right">opening</th></tr>
+      ${valveRows || '<tr><td colspan="3" class="muted">no valve topics</td></tr>'}
+    </table>
+    <div class="kv"><span class="k">ESP32 door <span class="muted">/door/position</span></span>
+      <span class="v">${S.door == null ? '—' : fmt(S.door, 2)}</span></div>
+
+    <div class="section">Silos <span class="muted">/silo/status</span></div>
+    <table class="grid">
+      <tr><th>silo</th><th style="text-align:right">dispensed</th>
+          <th style="text-align:right">level</th>
+          <th style="text-align:right">gate</th></tr>
+      ${siloRows || '<tr><td colspan="4" class="muted">no /silo/status</td></tr>'}
+    </table>
+    ${provenanceHtml()}`;
+}
+
+/* silos.yaml order is the valve order: the first three silos get the Pi's
+ * three servos and anything after them gets the ESP32 door. */
+function siloValve(id) {
+  const index = S.silos.findIndex((s) => s.id === id);
+  return index >= 0 && index < 3 ? `valve${index + 1}` : null;
+}
+
+function provenanceHtml() {
+  const p = S.provenance;
+  if (!p) return '';
+  const rows = [
+    ['dispensed_kg', p.dispensed_kg],
+    ['gate_open_pct', p.gate_open_pct],
+    ['fill_pct', p.fill_pct],
+    ['unattributed', `${fmt(p.unattributed_kg, 3)} kg`],
+  ].map(([k, v]) => `<div class="kv"><span class="k">${k}</span>
+      <span class="v muted">${escapeHtml(String(v))}</span></div>`).join('');
+  const warn = p.ambiguous_attribution
+    ? `<div class="kv"><span class="k" style="color:var(--warn)">
+         more than one gate open</span>
+       <span class="v" style="color:var(--warn)">split is a guess</span></div>`
+    : '';
+  return `<div class="section">What is measured
+    <span class="muted">provenance</span></div>${warn}${rows}
+    ${p.source ? `<div class="kv"><span class="k">source</span>
+      <span class="v muted">${escapeHtml(p.source)}</span></div>` : ''}`;
+}
+
+/* ===========================================================================
+ * Topics, TF and nodes
+ * ======================================================================== */
+
+let topicFilter = '';
+
+function renderTopics() {
+  const host = $('topics');
+  if (S.rosapiTopics === 'error' || !S.rosapiTopics) {
+    host.innerHTML = `<div class="empty">
+      ${S.connection === 'live'
+        ? 'rosbridge answered but <code>rosapi</code> did not. It is a '
+          + 'separate node:<br><br><code>ros2 run rosapi rosapi_node</code>'
+        : 'Not connected.'}
+      ${subscribedTable()}
+    </div>`;
+    return;
+  }
+
+  const names = S.rosapiTopics.topics || [];
+  const types = S.rosapiTopics.types || [];
+  const needle = topicFilter.trim().toLowerCase();
+  const rows = names.map((name, i) => ({ name, type: types[i] || '' }))
+    .filter((t) => !needle || t.name.toLowerCase().includes(needle)
+      || t.type.toLowerCase().includes(needle))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((t) => {
+      const hz = hzOf(t.name);
+      return `<tr>
+        <td class="name" style="font-family:var(--mono)">${t.name}</td>
+        <td class="muted" style="font-size:10px">${t.type}</td>
+        <td class="num">${hz == null ? '<span class="muted">—</span>'
+          : `${hz.toFixed(hz < 10 ? 1 : 0)} Hz`}</td>
+      </tr>`;
+    }).join('');
+
+  host.innerHTML = `<table class="grid">
+      <tr><th>topic</th><th>type</th><th style="text-align:right">rate</th></tr>
+      ${rows || '<tr><td colspan="3" class="muted">nothing matches</td></tr>'}
+    </table>
+    <div class="empty" style="padding:10px 12px;font-size:11px">
+      A rate is only measured for the topics this page subscribes to; the
+      others show no rate rather than a guess.
+    </div>`;
+}
+
+function subscribedTable() {
+  const rows = [...S.rates.keys()].sort().map((name) => {
+    const hz = hzOf(name);
+    return `<tr><td class="name" style="font-family:var(--mono)">${name}</td>
+      <td class="num">${hz == null ? '—' : hz.toFixed(1)} Hz</td></tr>`;
+  }).join('');
+  if (!rows) return '';
+  return `<br><br>What this page is subscribed to:
+    <table class="grid">${rows}</table>`;
+}
+
+function renderTf() {
+  const host = $('tf');
+  if (!S.frames.size) {
+    host.innerHTML = `<div class="empty">
+      Nothing on <code>/tf</code> or <code>/tf_static</code>.
+    </div>`;
+    return;
+  }
+
+  // Build the tree from child->parent links. A frame whose parent nobody
+  // publishes is a root, which is also how a broken tree shows itself.
+  const children = new Map();
+  const roots = new Set();
+  for (const [child, link] of S.frames) {
+    const parent = String(link.parent).replace(/^\//, '');
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(child);
+    if (!S.frames.has(parent)) roots.add(parent);
+  }
+
+  const lines = [];
+  const walk = (frame, depth, seen) => {
+    if (seen.has(frame) || depth > 12) {
+      lines.push(`${'  '.repeat(depth)}<span class="meta">… cycle at ${frame}</span>`);
+      return;
+    }
+    seen.add(frame);
+    const link = S.frames.get(frame);
+    const meta = link
+      ? `<span class="meta">${link.static ? 'static' : `${
+          ((Date.now() - link.at) / 1000).toFixed(1)}s ago`} · ${
+          fmt(link.x)} ${fmt(link.y)} ${fmt(link.z)} · ${fmt(link.yaw, 3)} rad</span>`
+      : '<span class="meta">root (nobody publishes its parent)</span>';
+    lines.push(`${'  '.repeat(depth)}<span class="frame">${frame}</span> ${meta}`);
+    for (const child of (children.get(frame) || []).sort()) {
+      walk(child, depth + 1, seen);
+    }
+  };
+  for (const root of [...roots].sort()) walk(root, 0, new Set());
+
+  host.innerHTML = `<div class="tree">${lines.join('<br>')}</div>
+    <div class="empty" style="padding:10px 12px;font-size:11px">
+      Resolved against the fixed frame
+      <code>${S.fixedFrame}</code> by walking parents: no interpolation and
+      no time travel, so a frame published in the past is drawn where it last
+      was. For anything metric, use RViz.
+    </div>`;
+}
+
+function renderNodes() {
+  const host = $('nodes');
+  if (S.rosapiNodes === 'error' || !S.rosapiNodes) {
+    host.innerHTML = `<div class="empty">
+      ${S.connection === 'live'
+        ? 'Needs <code>rosapi</code>:<br><br>'
+          + '<code>ros2 run rosapi rosapi_node</code>'
+        : 'Not connected.'}
+    </div>`;
+    return;
+  }
+  const params = (S.params && S.params.nodes) || {};
+  const rows = [...S.rosapiNodes].sort().map((node) => {
+    const details = S.nodeDetails.get(node);
+    const entry = params[node];
+    const count = entry ? Object.keys(entry.parameters || {}).length : 0;
+    let extra = '';
+    if (details && details !== 'loading' && details !== 'error') {
+      const published = (details.publishing || []).sort();
+      extra = published.length
+        ? `<div class="param" style="padding-left:28px">
+             <span class="k">publishes</span>
+             <span class="v muted">${published.join('<br>')}</span></div>`
+        : '<div class="param" style="padding-left:28px"><span class="k muted">publishes nothing</span><span class="v"></span></div>';
+    } else if (details === 'loading') {
+      extra = '<div class="param" style="padding-left:28px"><span class="k muted">asking…</span><span class="v"></span></div>';
+    }
+    return `<div class="node-block">
+      <div class="node-head" data-detail="${node}">
+        <span class="caret">▸</span>
+        <span class="node-name">${node}</span>
+        ${count ? `<span class="chip">${count} params</span>` : ''}
+      </div>
+      ${extra ? `<div class="params on">${extra}</div>` : ''}
+    </div>`;
+  }).join('');
+  host.innerHTML = rows;
+  host.querySelectorAll('[data-detail]').forEach((head) => {
+    head.addEventListener('click', () => ros.nodeDetails(head.dataset.detail));
+  });
+}
+
+/* ------------------------------------------------------------- escaping --- */
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+}
+function escapeAttr(text) {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
+/* ===========================================================================
+ * Input
+ * ======================================================================== */
+
+let dragging = null;
+
+canvas.addEventListener('mousedown', (e) => {
+  dragging = { x: e.clientX, y: e.clientY, cx: S.view.cx, cy: S.view.cy };
+  canvas.classList.add('dragging');
+});
+window.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  S.view.cx = dragging.cx - (e.clientX - dragging.x) / S.view.pxPerM;
+  S.view.cy = dragging.cy + (e.clientY - dragging.y) / S.view.pxPerM;
+  // Dragging means you want to look somewhere, so stop following.
+  if (e.clientX !== dragging.x || e.clientY !== dragging.y) {
+    S.view.follow = false;
+    $('btn-follow').classList.remove('on');
+  }
+});
+window.addEventListener('mouseup', () => {
+  dragging = null;
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = project();
+  // Zoom about the pointer, not the centre, so the thing under the cursor
+  // stays under the cursor.
+  const wx = p.ix(e.offsetX * dpr);
+  const wy = p.iy(e.offsetY * dpr);
+  const factor = Math.exp(-e.deltaY * 0.0015);
+  S.view.pxPerM = clamp(S.view.pxPerM * factor, 6, 1400);
+  const q = project();
+  S.view.cx += wx - q.ix(e.offsetX * dpr);
+  S.view.cy += wy - q.iy(e.offsetY * dpr);
+}, { passive: false });
+
+canvas.addEventListener('dblclick', (e) => {
+  const p = project();
+  S.view.cx = p.ix(e.offsetX * dpr);
+  S.view.cy = p.iy(e.offsetY * dpr);
+  S.view.follow = false;
+  $('btn-follow').classList.remove('on');
+});
+
+$('btn-follow').addEventListener('click', () => {
+  S.view.follow = !S.view.follow;
+  $('btn-follow').classList.toggle('on', S.view.follow);
+});
+$('btn-fit').addEventListener('click', fitView);
+
+$('fixed-frame').addEventListener('change', (e) => {
+  S.fixedFrame = e.target.value;
+});
+$('grid-size').addEventListener('change', (e) => {
+  S.gridCell = Number(e.target.value);
+});
+
+$('param-search').addEventListener('input', (e) => {
+  paramFilter = e.target.value;
+  renderParams();
+});
+$('topic-search').addEventListener('input', (e) => {
+  topicFilter = e.target.value;
+  renderTopics();
+});
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('on'));
+    document.querySelectorAll('.tab-body').forEach((b) => b.classList.remove('on'));
+    tab.classList.add('on');
+    document.querySelector(`.tab-body[data-tab="${tab.dataset.tab}"]`)
+      .classList.add('on');
+  });
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'f') $('btn-follow').click();
+  if (e.key === '0') fitView();
+});
+
+/* Keep the fixed-frame menu in step with the frames TF actually offers,
+ * rather than offering frames that do not exist. */
+function refreshFrameOptions() {
+  const select = $('fixed-frame');
+  const frames = new Set(['map', 'odom', 'base_link']);
+  for (const [child, link] of S.frames) {
+    frames.add(child);
+    frames.add(String(link.parent).replace(/^\//, ''));
+  }
+  const wanted = [...frames].sort().join();
+  if (select.dataset.key === wanted) return;
+  select.dataset.key = wanted;
+  select.innerHTML = [...frames].sort()
+    .map((f) => `<option ${f === S.fixedFrame ? 'selected' : ''}>${f}</option>`)
+    .join('');
+}
+
+/* ===========================================================================
+ * The loop
+ * ======================================================================== */
+
+let lastFrame = performance.now();
+let lastSlow = 0;
+
+function frame(now) {
+  const dt = now - lastFrame;
+  lastFrame = now;
+  S.fps = S.fps * 0.9 + (1000 / Math.max(dt, 1)) * 0.1;
+
+  render();
+
+  // The panels change far more slowly than the canvas, and rebuilding four
+  // tables sixty times a second is how a monitor comes to use a whole core.
+  if (now - lastSlow > 250) {
+    lastSlow = now;
+    refreshFrameOptions();
+    renderChrome();
+    renderTf();
+    if (document.querySelector('.tab-body[data-tab="topics"].on')) {
+      renderTopics();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+renderChrome();
+renderParams();
+renderDispenser();
+renderTf();
+renderTopics();
+renderNodes();
+ros.connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

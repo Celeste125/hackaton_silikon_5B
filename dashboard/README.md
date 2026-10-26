@@ -1,7 +1,20 @@
-# Feed Ops — operator dashboard
+# Feed Ops — the two browser pages
 
-A single HTML file. No build step, no server, no npm: open
-`dashboard/index.html` in a browser and it runs.
+Two single HTML files. No build step, no npm.
+
+| File | What it is for |
+| --- | --- |
+| [`index.html`](index.html) | **the operator view**: the silos, the batch, the camera. For somebody running a feed run. |
+| [`rviz.html`](rviz.html) | **the engineering view**: an RViz-shaped render of the graph, plus the Nav2 and slam_toolbox parameters, the valve angles and the load cell. For somebody debugging one. |
+
+Both talk to the robot over rosbridge and nothing else, and both run with no
+robot at all — see [Without a robot](#without-a-robot).
+
+---
+
+# index.html — operator dashboard
+
+Open `dashboard/index.html` in a browser and it runs.
 
 It shows, in one view:
 
@@ -57,11 +70,35 @@ Two ways, in order of preference:
 
 ### Without a robot
 
-Open the file with no arguments, or with `?demo=1`, and it runs a simulated
-barn: six silos, a robot working down the row, gates opening and tapering shut
-as each target weight is reached. The pill above the map says **Simulated
-data** whenever this is what you are looking at — it never dresses simulated
-numbers up as live ones.
+There are two ways, and they are for different things.
+
+**1. A fake ROS graph** — `imdl_fake_robot`. Twenty-eight nodes, every topic
+a real run publishes, the real Nav2 and slam_toolbox parameters, and a batch
+that drives itself end to end. This is what both pages are developed against,
+and the only one of the two that `rviz.html` can use:
+
+```bash
+ros2 launch imdl_fake_robot fake_stack.launch.py rosbridge:=true
+```
+
+**No ROS installed at all?** The same simulation, served over the rosbridge
+protocol by the standard library:
+
+```bash
+python3 dashboard/fake_rosbridge.py
+# then open http://localhost:9090/rviz.html  (or /index.html)
+```
+
+See [`ros2_ws/src/imdl_fake_robot/README.md`](../ros2_ws/src/imdl_fake_robot/README.md).
+
+**2. `index.html`'s own demo mode.** Open the file with no arguments, or with
+`?demo=1`, and it runs a simulated barn in JavaScript: six silos, a robot
+working down the row, gates opening and tapering shut as each target weight is
+reached. It needs no server at all, which is its whole point — double-click
+the file and it works.
+
+Whichever it is, the pill above the map says **Simulated data** — neither page
+ever dresses simulated numbers up as live ones.
 
 The demo scenery is demo-only. Once a real rosbridge answers, the barn, the
 pens and the drawn camera view are gone: the map shows whatever `/map`
@@ -214,3 +251,109 @@ The dashboard's three buttons publish the first two of these, plus a zero
   so it is off by the lidar mount. For the scan's purpose here — seeing where
   the walls and the costmap are — that is close enough; for anything metric,
   use RViz.
+
+
+---
+
+# rviz.html — the engineering view
+
+```
+dashboard/rviz.html?ros=ws://192.168.178.138:9090
+```
+
+RViz, in a browser, plus the three things RViz has no display for and this
+robot needs.
+
+### The render, centre
+
+The same displays RViz has, with RViz's own colours, in an RViz-style tree on
+the left that you tick on and off:
+
+| Display | Topic |
+| --- | --- |
+| Map | `/map` |
+| Global costmap | `/global_costmap/costmap` *(off by default)* |
+| Local costmap | `/local_costmap/costmap` *(off by default)* |
+| LaserScan | `/scan` |
+| TF | `/tf`, `/tf_static` — axes and labels for every frame |
+| Robot footprint | read from the **costmap's own `footprint` parameter** |
+| Pose estimate | `/amcl_pose`, with its 2σ covariance ellipse |
+| Global plan | `/plan` |
+| Local plan | `/local_plan` |
+| Landmarks | `/landmarks/state`, with each estimate's error ellipse |
+| Silos | `/silo/status`, drawn where the config says they stand |
+
+Drag to pan, scroll to zoom about the pointer, double-click to centre,
+**f** to follow the robot, **0** to fit the map. The footer carries the fixed
+frame, the pose, the zoom, the message count and the render rate.
+
+The footprint is worth calling out: it is parsed out of
+`local_costmap.footprint` rather than being a hard-coded robot outline, so
+editing `nav2_params.yaml` changes what the page draws.
+
+### Parameters, right
+
+**448 parameters across 14 nodes**, grouped by stack, searchable by name or
+value, with each one's ROS type.
+
+This needs a helper, and the reason is worth knowing: **ROS 2 has no
+parameter server.** Parameters belong to nodes, and rosbridge's
+`rosapi/get_param` reads *rosapi's own* parameters — there is nothing to ask
+for Nav2's. So one node has to walk the graph and ask each node itself:
+
+```bash
+ros2 run imdl_fake_robot param_snapshot
+```
+
+It publishes the lot as one latched JSON topic, `/param_snapshot`. **It is
+not part of the fake** — run it next to the real Nav2 and this panel shows
+the real robot's real configuration. Without it the panel says so and tells
+you the command.
+
+### Dispenser, right
+
+Everything the feed hardware reports, which no RViz display covers:
+
+- **the mixer load cell** — the filtered total off `/loadcell/weight` against
+  the batch target, then each of the four HX711 channels from
+  `/loadcell/cells` beside its **raw counts** from `/loadcell/raw`;
+- **the mixer motors** — duty off `/mixer/motor_0` and `/mixer/motor_1`,
+  signed, so reverse reads as reverse;
+- **the valves** — the commanded angle off `/valveN/angle` beside the opening
+  the silo tracker is crediting, and which silo each servo feeds. The valve
+  names come from `/valve_controller`'s own `topics` parameter, so three is a
+  default and not an assumption;
+- **the ESP32 door** — `/door/position`, in 0..1, because the fourth silo has
+  no valve;
+- **the silos** — dispensed against target, level, gate;
+- **`provenance`** — which of those numbers came off a sensor and which did
+  not, rendered rather than hidden. See the provenance notes above.
+
+### Topics, TF and Nodes, right
+
+`Topics` and `Nodes` come from **`rosapi`**, which is a separate node from
+rosbridge (`ros2 run rosapi rosapi_node`); the launch file's
+`rosbridge:=true` starts both. A rate is shown only for the topics this page
+subscribes to — the rest show no rate rather than a guess. `TF` draws the
+frame tree with each transform's age and translation.
+
+### What it will not do
+
+- **It does not plan, drive or command.** It is a monitor; it publishes
+  nothing. The operator buttons are on `index.html`.
+- **It is not a TF library.** Frames are resolved into the fixed frame by
+  walking parents, with no interpolation and no time travel, so a frame
+  published in the past is drawn where it last was. For anything metric, use
+  RViz.
+- **It is 2D.** There is no 3D camera, no point cloud, no mesh and no robot
+  model.
+- **It never invents data.** A topic nobody publishes leaves its display
+  switched off and its panel empty, with the command that would fill it.
+  Until something has told it which it is looking at, the header says
+  **Source unconfirmed** rather than guessing "live".
+
+### Query parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `ros` | `ws://<this host>:9090` | rosbridge websocket |
